@@ -19,6 +19,11 @@
     <h1 class="text-2xl font-bold text-amber-400">PoE2 Drop Tracker</h1>
     <p id="status" class="text-sm text-zinc-400"></p>
     <p class="text-sm text-amber-300">⚠ Check all prices in game before you buy, sell or skip.</p>
+    <div class="flex flex-wrap items-center gap-3 pt-2 text-sm">
+      <button id="refresh" class="rounded-lg bg-amber-400 px-4 py-2 font-semibold text-zinc-950">⟳ Refresh prices</button>
+      <a class="underline text-zinc-400" target="_blank" rel="noopener" href="https://github.com/arveltheswift/Ritual-Tracker/actions/workflows/update.yml">Force a new fetch (GitHub)</a>
+      <span id="refreshNote" class="text-zinc-400" role="status"></span>
+    </div>
   </header>
 
   <section class="grid grid-cols-2 md:grid-cols-4 gap-2" id="cards"></section>
@@ -54,6 +59,7 @@
       <input id="buyAmt" type="number" min="0" step="any" class="w-20 rounded border border-zinc-700 px-2 py-1" placeholder="1"> <select id="buyCur" class="rounded bg-zinc-800 p-1"><option value="div">Divine</option><option value="ex">Exalted</option><option value="chaos">Chaos</option></select></div>
     <div class="flex flex-wrap items-center gap-2">Sell <input id="sellQty" type="number" min="0" class="w-20 rounded border border-zinc-700 px-2 py-1" placeholder="20"> items for
       <input id="sellAmt" type="number" min="0" step="any" class="w-20 rounded border border-zinc-700 px-2 py-1" placeholder="500"> <select id="sellCur" class="rounded bg-zinc-800 p-1"><option value="ex">Exalted</option><option value="div">Divine</option><option value="chaos">Chaos</option></select></div>
+    <p id="totals"></p>
     <p id="result" class="font-bold"></p>
   </section>
   <ul id="rows" class="space-y-2"></ul>
@@ -245,18 +251,33 @@ function renderFlips() {
   $("note").textContent = flips
     ? "Average trades from the hour starting " + when(flips.hour, true) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
     : "No exchange data yet. The calculator still works.";
-  $("rows").innerHTML = (flips?.list || []).map(f => `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3">
+  $("rows").innerHTML = (flips?.list || []).map(f => {
+    const w = flips.worth;
+    const qty = Math.max(1, Math.round(w.div / (f.sellPrice * w[f.sell])));  // about 1 Divine of sales
+    const cost = qty * f.buyPrice, gain = qty * f.sellPrice;
+    const profit = gain * w[f.sell] - cost * w[f.buy];
+    return `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-1">
       <div class="flex justify-between gap-2"><b>${esc(f.name)}</b><span class="font-bold text-emerald-400">+${f.profit}%</span></div>
-      <div class="text-sm">1. Buy at ${rate(f.buyPrice, f.buy)}</div>
-      <div class="text-sm">2. Sell at ${rate(f.sellPrice, f.sell)}</div>
-      <div class="text-xs text-zinc-500">${f.volume.toLocaleString("en-US")} traded that hour · ⏱ ${when(flips.hour)}</div></li>`).join("");
+      <div class="text-sm">1. Buy <b>${qty.toLocaleString("en-US")}</b> for <b>${money(cost, f.buy, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.buyPrice, f.buy)}</div></div>
+      <div class="text-sm">2. Sell all ${qty.toLocaleString("en-US")} for <b>${money(gain, f.sell, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.sellPrice, f.sell)}</div></div>
+      <div class="text-sm font-semibold text-emerald-400">Profit: ${money(profit / w.div, "div", w)}</div>
+      <div class="text-xs text-zinc-500">${f.volume.toLocaleString("en-US")} traded that hour · ⏱ ${when(flips.hour)}</div></li>`;
+  }).join("");
+}
+
+// "1.00 Div (368 Ex)", with the Exalted value smaller.
+function money(amount, cur, worth) {
+  const main = (cur === "div" ? amount.toFixed(2) : fmt(amount)) + " " + { div: "Div", ex: "Ex", chaos: "Chaos" }[cur];
+  return cur === "ex" ? main : `${main} <span class="text-xs font-normal text-zinc-400">(${fmt(amount * worth[cur])} Ex)</span>`;
 }
 
 function calculate() {
   const r = rates(), worth = { ex: 1, div: r.div, chaos: r.chaos };
   const [bq, ba, sq, sa] = ["buyQty", "buyAmt", "sellQty", "sellAmt"].map(id => parseFloat($(id).value));
-  if (!(bq > 0 && ba > 0 && sq > 0 && sa > 0)) { $("result").textContent = "Fill in all four boxes."; $("result").className = "font-bold text-zinc-500"; return; }
+  if (!(bq > 0 && ba > 0 && sq > 0 && sa > 0)) { $("result").textContent = "Fill in all four boxes."; $("result").className = "font-bold text-zinc-500"; $("totals").innerHTML = ""; return; }
   const cost = ba * worth[$("buyCur").value] / bq, gain = sa * worth[$("sellCur").value] / sq;
+  const spend = ba, earn = bq / sq * sa;
+  $("totals").innerHTML = `Buy ${bq} for <b>${money(spend, $("buyCur").value, worth)}</b><br>Sell those ${bq} for <b>${money(earn, $("sellCur").value, worth)}</b>`;
   const total = (gain - cost) * bq, pct = (gain / cost - 1) * 100;
   $("result").textContent = `${total >= 0 ? "Profit" : "Loss"}: ${fmt(Math.abs(total))} Ex (${fmt(Math.abs(total) / r.div)} Div), ${pct.toFixed(1)}% per ${bq} bought, before gold fees`;
   $("result").className = "font-bold " + (total >= 0 ? "text-emerald-400" : "text-red-400");
@@ -320,14 +341,24 @@ $("rows").addEventListener("click", e => {
 });
 $("reset").addEventListener("click", () => { state.prices = {}; state.rates = {}; save(); syncInputs(); render(); });
 
-// Re-read prices.js every 5 minutes so an open page stays current.
-setInterval(() => {
-  const s = document.createElement("script");
-  s.src = "prices.js?t=" + Date.now();
-  s.onload = () => { s.remove(); syncInputs(); render(); };
-  s.onerror = () => s.remove();
-  document.body.appendChild(s);
-}, 300000);
+// Downloads the newest published prices.js without reloading the whole app.
+function loadPrices(done) {
+  const el = document.createElement("script");
+  el.src = "prices.js?t=" + Date.now();
+  el.onload = () => { el.remove(); syncInputs(); render(); done && done(true); };
+  el.onerror = () => { el.remove(); done && done(false); };
+  document.body.appendChild(el);
+}
+setInterval(loadPrices, 300000);
+$("refresh").addEventListener("click", () => {
+  const before = live()?.ts;
+  $("refresh").disabled = true;
+  $("refreshNote").textContent = "Checking...";
+  loadPrices(ok => {
+    $("refresh").disabled = false;
+    $("refreshNote").textContent = !ok ? "Couldn't load. Check your internet." : live()?.ts !== before ? "Updated." : "Already the newest prices.";
+  });
+});
 
 syncInputs(); render();
 // Reload prices when you switch back to the app.

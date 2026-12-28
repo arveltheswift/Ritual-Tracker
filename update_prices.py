@@ -48,6 +48,60 @@ def ex_per(core, currency):
     return rates["exalted"] / rates[currency]
 
 
+FEED = "https://web.poecdn.com/api/currency-exchange/poe2/"   # GGG's public exchange history
+NAMES = "https://repoe-fork.github.io/poe2/base_items.min.json"  # turns item ids into names
+HUBS = {"Divine Orb": "div", "Exalted Orb": "ex", "Chaos Orb": "chaos"}
+
+
+def download(url):
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.load(response)
+
+
+def find_flips(league):
+    """Looks for items that trade for more in one currency than another."""
+    names = {key: item["name"] for key, item in download(NAMES).items()}
+    hour = (int(time.time()) // 3600 - 1) * 3600  # last finished hour
+    for back in range(4):
+        markets = [m for m in download(FEED + str(hour - back * 3600))["markets"] if m["league"] == league]
+        if markets:
+            hour -= back * 3600
+            break
+
+    # price[item][hub] = (average hub currency paid per item, number of items traded)
+    price = {}
+    for market in markets:
+        pair = market.get("market_pair") or market["market_id"].split("|")
+        traded = market.get("volume_traded", {})
+        for item, hub in (pair, pair[::-1]):
+            hub_name, item_name = names.get(hub), names.get(item)
+            if hub_name in HUBS and item_name and traded.get(item) and traded.get(hub):
+                price.setdefault(item_name, {})[HUBS[hub_name]] = (traded[hub] / traded[item], traded[item])
+
+    # What each hub currency is worth in Exalted, from the same hour
+    worth = {"ex": 1, "div": price["Divine Orb"]["ex"][0], "chaos": price["Chaos Orb"]["ex"][0]}
+
+    flips = []
+    for name, by_hub in price.items():
+        if name in HUBS:
+            continue
+        usable = {h: p for h, p in by_hub.items()
+                  if p[1] >= 20 and p[0] * p[1] * worth[h] >= worth["div"] * 3}  # skip tiny markets
+        if len(usable) < 2:
+            continue
+        in_ex = {h: p[0] * worth[h] for h, p in usable.items()}
+        buy, sell = min(in_ex, key=in_ex.get), max(in_ex, key=in_ex.get)
+        profit = (in_ex[sell] / in_ex[buy] - 1) * 100
+        if 3 <= profit <= 100:  # bigger gaps are almost always odd trades
+            flips.append({"name": name, "buy": buy, "sell": sell, "buyPrice": usable[buy][0],
+                          "sellPrice": usable[sell][0], "profit": round(profit, 1),
+                          "volume": min(usable[buy][1], usable[sell][1])})
+    flips.sort(key=lambda f: f["profit"], reverse=True)
+    print(f"Flips: {len(markets)} markets, {len(price)} items priced, {len(flips)} flips found")
+    return {"hour": hour, "worth": worth, "list": flips[:30]}
+
+
 def update():
     league = get("/leagues")[0]["id"]  # first entry is the current league
     items, core = {}, None
@@ -98,7 +152,13 @@ def update():
     if not ex_div > ex_chaos > 1:
         raise ValueError(f"Rates look wrong (Divine={ex_div}, Chaos={ex_chaos}); not saving.")
 
-    result = {"updated": datetime.now().strftime("%d %b %Y %H:%M"), "league": league,
+    try:
+        flips = find_flips(league)
+    except Exception as error:  # a flip problem must not lose the prices
+        print("Skipped flips:", repr(error))
+        flips = None
+
+    result = {"ts": int(time.time()), "flips": flips, "updated": datetime.now().strftime("%d %b %Y %H:%M"), "league": league,
               "exPerDiv": round(ex_div, 2), "exPerChaos": round(ex_chaos, 2), "items": items, "cats": cats, "change": change, "thin": thin}
     out = Path(__file__).with_name("prices.js")
     out.write_text("window.LIVE_PRICES = " + json.dumps(result) + ";", encoding="utf-8")

@@ -18,6 +18,7 @@
   <header>
     <h1 class="text-2xl font-bold text-amber-400">PoE2 Drop Tracker</h1>
     <p id="status" class="text-sm text-zinc-400"></p>
+    <p class="text-sm text-amber-300">⚠ Check all prices in game before you buy, sell or skip.</p>
   </header>
 
   <section class="grid grid-cols-2 md:grid-cols-4 gap-2" id="cards"></section>
@@ -29,7 +30,7 @@
       <input id="slider" type="range" min="0" max="100" step="0.5" class="flex-1 accent-amber-400" aria-label="Minimum in Chaos">
     </div>
     <div class="flex flex-wrap items-center gap-3 text-sm">
-      <input id="search" type="search" placeholder="Search item..." class="rounded border border-zinc-700 px-2 py-1">
+      <input id="search" type="search" placeholder="Search all items..." class="rounded border border-zinc-700 px-2 py-1">
       <label><input id="only" type="checkbox"> Only show DEFER / BUY</label>
       <button id="reset" class="underline text-zinc-400">Reset my edits</button>
     </div>
@@ -47,6 +48,14 @@
   <nav class="flex flex-wrap gap-2" id="tabs" aria-label="Ritual sections"></nav>
   <p id="note" class="text-sm text-zinc-400"></p>
 
+  <section id="calc" class="hidden rounded-xl border border-zinc-800 bg-zinc-900 p-4 space-y-2 text-sm">
+    <h2 class="font-semibold">Flip calculator</h2>
+    <div class="flex flex-wrap items-center gap-2">Buy <input id="buyQty" type="number" min="0" class="w-20 rounded border border-zinc-700 px-2 py-1" placeholder="20"> items for
+      <input id="buyAmt" type="number" min="0" step="any" class="w-20 rounded border border-zinc-700 px-2 py-1" placeholder="1"> <select id="buyCur" class="rounded bg-zinc-800 p-1"><option value="div">Divine</option><option value="ex">Exalted</option><option value="chaos">Chaos</option></select></div>
+    <div class="flex flex-wrap items-center gap-2">Sell <input id="sellQty" type="number" min="0" class="w-20 rounded border border-zinc-700 px-2 py-1" placeholder="20"> items for
+      <input id="sellAmt" type="number" min="0" step="any" class="w-20 rounded border border-zinc-700 px-2 py-1" placeholder="500"> <select id="sellCur" class="rounded bg-zinc-800 p-1"><option value="ex">Exalted</option><option value="div">Divine</option><option value="chaos">Chaos</option></select></div>
+    <p id="result" class="font-bold"></p>
+  </section>
   <ul id="rows" class="space-y-2"></ul>
   <p class="text-xs text-zinc-500">Tap a Div value to type your own. "?" means no price was found, so check the trade site. Unique prices depend heavily on the rolls. A deferred favour still costs Tribute, so check you can afford it.</p>
 </main>
@@ -113,7 +122,7 @@ const EXTRA = {
  "Expedition": [["Uhtred's Saga",160,"e"],["Olroth's Saga",86,"e"],["Medved's Saga",64,"e"],["Vorana's Saga",21,"e"]],
  "Delirium": [], "Breach": []
 };
-const ACTIVITIES = ["Ritual", "Abyss", "Expedition", "Delirium", "Breach", "Market"];
+const ACTIVITIES = ["Ritual", "Abyss", "Expedition", "Delirium", "Breach", "Market", "Currency", "Flip", "Favorites"];
 const ABYSS_OMENS = EXTRA.Abyss.map(x => x[0]);
 
 // What the little info button says.
@@ -147,8 +156,8 @@ const $ = id => document.getElementById(id);
 const KEY = "ritualTracker.v1";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const state = { activity: "Ritual", open: new Set(), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {}, rates: saved.rates || {} };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ min: state.min, prices: state.prices, rates: state.rates })); } catch (e) {} };
+const state = { activity: "Ritual", open: new Set(), favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {}, rates: saved.rates || {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ favs: [...state.favs], min: state.min, prices: state.prices, rates: state.rates })); } catch (e) {} };
 
 const live = () => window.LIVE_PRICES;
 const rates = () => ({
@@ -169,7 +178,7 @@ const esc = s => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, 
 
 function render() {
   const r = rates(), cut = state.min * r.chaos;
-  $("status").textContent = live() ? "Fetched from poe.ninja: " + live().updated + " (" + live().league + ")" : SNAPSHOT.label + ". Not live.";
+  $("status").textContent = live() ? "Fetched from poe.ninja: " + when(live().ts, true) + " (" + live().league + ")" : SNAPSHOT.label + ". Not live.";
 
   $("cards").innerHTML = [
     ["1 Divine", fmt(r.div) + " Ex"], ["1 Chaos", fmt(r.chaos) + " Ex"],
@@ -178,31 +187,36 @@ function render() {
 
   const button = (attr, value, on) => `<button data-${attr}="${value}" class="rounded-lg px-3 py-2 text-sm ${on ? "bg-amber-400 text-zinc-950 font-semibold" : "bg-zinc-800"}">${value}</button>`;
   $("activities").innerHTML = ACTIVITIES.map(t => button("activity", t, t === state.activity)).join("");
-  $("tabs").innerHTML = state.activity === "Ritual" ? Object.keys(DATA).map(t => button("tab", t, t === state.tab)).join("") : "";
+  $("tabs").innerHTML = state.activity === "Ritual" && !$("search").value ? Object.keys(DATA).map(t => button("tab", t, t === state.tab)).join("") : "";
 
   const q = $("search").value.toLowerCase();
+  $("calc").classList.toggle("hidden", state.activity !== "Flip" || !!q);
+  calculate();
+  if (state.activity === "Flip" && !q) return renderFlips();
   let list = entries().map(x => ({ ...x, ex: priceInEx([x.name, "", x.amount, x.unit]) }))
     .filter(x => x.name.toLowerCase().includes(q))
     .filter(x => !$("only").checked || (x.ex != null && x.ex >= cut - 1e-9))
     .sort((a, b) => (b.ex ?? -1) - (a.ex ?? -1));
-  if (state.activity === "Market") list = list.filter(x => x.ex != null).slice(0, 30);
+  if (state.activity === "Market" && !q) list = list.filter(x => x.ex != null).slice(0, 30);
 
-  $("note").textContent = state.activity === "Market"
+  $("note").textContent = q ? "Searching every activity." : state.activity === "Market"
     ? "30 most expensive tracked items. " + (live()?.cats ? "" : "Snapshot only: fresh prices add many more items.")
-    : "";
+    : state.activity === "Favorites" && !state.favs.size ? "Tap ☆ on any item to pin it here." : "";
 
   $("rows").innerHTML = list.map(({ name, source, info, ex }, i) => {
     const buy = ex != null && ex >= cut - 1e-9;
-    const word = state.activity === "Ritual" ? "DEFER / BUY" : "VALUABLE";
+    const stamp = state.prices[name] != null ? "your edit" : live()?.items?.[name] != null ? when(live().ts) : "snapshot";
+    const word = state.activity === "Ritual" && !q ? "DEFER / BUY" : "VALUABLE";
     const badge = ex == null ? ["CHECK", "bg-sky-900 text-sky-200"] : buy ? [word, "bg-emerald-500 text-emerald-950"] : ["SKIP", "bg-zinc-800 text-zinc-500"];
     const div = ex == null ? "?" : (ex / r.div).toFixed(ex / r.div < 0.1 ? 3 : 2);
     const move = live()?.change?.[name];
     const trend = move == null || state.prices[name] != null ? "" : `<span class="${move >= 0 ? "text-emerald-400" : "text-red-400"}"> ${move >= 0 ? "▲" : "▼"} ${Math.abs(move)}% (7d)</span>`;
     return `<li class="rounded-xl border p-3 ${buy ? "border-emerald-700 bg-emerald-950/40" : "border-zinc-800 bg-zinc-900"}">
       <div class="flex items-start justify-between gap-2">
-        <div><div class="font-semibold">${state.activity === "Market" ? (i + 1) + ". " : ""}${esc(name)}${state.prices[name] != null ? " ✎" : ""}</div><div class="text-xs text-zinc-400">${esc(source)}${trend}</div></div>
+        <div><div class="font-semibold">${state.activity === "Market" && !q ? (i + 1) + ". " : ""}${esc(name)}${state.prices[name] != null ? " ✎" : ""}</div><div class="text-xs text-zinc-400">${esc(source)}${trend} <span class="text-zinc-500">· ⏱ ${stamp}</span></div></div>
         <div class="flex items-center gap-2">
           <span class="whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold ${badge[1]}">${badge[0]}</span>
+          <button data-fav="${esc(name)}" aria-label="Favorite" aria-pressed="${state.favs.has(name)}" class="h-8 w-8 text-lg ${state.favs.has(name) ? "text-amber-400" : "text-zinc-500"}">${state.favs.has(name) ? "★" : "☆"}</button>
           <button data-info="${esc(name)}" aria-label="Where it drops" aria-expanded="${state.open.has(name)}" class="h-8 w-8 rounded-full border border-zinc-600 text-sm">i</button>
         </div>
       </div>
@@ -214,6 +228,40 @@ function render() {
       </div></li>`;
   }).join("") || `<li class="p-4 text-center text-zinc-500">${live()?.cats || EXTRA[state.activity]?.length !== 0 ? "Nothing matches." : "No prices yet. These appear after a successful price fetch."}</li>`;
 }
+
+// "6:46 PM" in your phone's own time zone.
+function when(ts, full) {
+  if (!ts) return live()?.updated || "";
+  const d = new Date(ts * 1000), time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return full || d.toDateString() !== new Date().toDateString() ? d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + time : time;
+}
+
+const UNIT = { div: "Divine", ex: "Exalted", chaos: "Chaos" };
+// "20 for 1 Divine" reads better than "0.05 Divine each".
+const rate = (price, cur) => price < 1 ? `${fmt(1 / price)} for 1 ${UNIT[cur]}` : `${fmt(price)} ${UNIT[cur]} each`;
+
+function renderFlips() {
+  const flips = live()?.flips;
+  $("note").textContent = flips
+    ? "Average trades from the hour starting " + when(flips.hour, true) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
+    : "No exchange data yet. The calculator still works.";
+  $("rows").innerHTML = (flips?.list || []).map(f => `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3">
+      <div class="flex justify-between gap-2"><b>${esc(f.name)}</b><span class="font-bold text-emerald-400">+${f.profit}%</span></div>
+      <div class="text-sm">1. Buy at ${rate(f.buyPrice, f.buy)}</div>
+      <div class="text-sm">2. Sell at ${rate(f.sellPrice, f.sell)}</div>
+      <div class="text-xs text-zinc-500">${f.volume.toLocaleString("en-US")} traded that hour · ⏱ ${when(flips.hour)}</div></li>`).join("");
+}
+
+function calculate() {
+  const r = rates(), worth = { ex: 1, div: r.div, chaos: r.chaos };
+  const [bq, ba, sq, sa] = ["buyQty", "buyAmt", "sellQty", "sellAmt"].map(id => parseFloat($(id).value));
+  if (!(bq > 0 && ba > 0 && sq > 0 && sa > 0)) { $("result").textContent = "Fill in all four boxes."; $("result").className = "font-bold text-zinc-500"; return; }
+  const cost = ba * worth[$("buyCur").value] / bq, gain = sa * worth[$("sellCur").value] / sq;
+  const total = (gain - cost) * bq, pct = (gain / cost - 1) * 100;
+  $("result").textContent = `${total >= 0 ? "Profit" : "Loss"}: ${fmt(Math.abs(total))} Ex (${fmt(Math.abs(total) / r.div)} Div), ${pct.toFixed(1)}% per ${bq} bought, before gold fees`;
+  $("result").className = "font-bold " + (total >= 0 ? "text-emerald-400" : "text-red-400");
+}
+for (const id of ["buyQty", "buyAmt", "buyCur", "sellQty", "sellAmt", "sellCur"]) $(id).addEventListener("input", calculate);
 
 // Which items belong on the screen right now.
 function entries() {
@@ -230,9 +278,11 @@ function entries() {
     add(n, section, section, null, "e");
   }
   const list = [...all.values()];
+  if ($("search").value) return list;
+  if (state.activity === "Favorites") return list.filter(x => state.favs.has(x.name));
   if (state.activity === "Market") return list.filter(x => !thin.has(x.name));
   if (state.activity === "Ritual") return list.filter(x => DATA[state.tab].some(d => d[0] === x.name));
-  return list.filter(x => x.section === state.activity);
+  return list.filter(x => x.section === state.activity || (state.activity === "Currency" && x.section === "Rite Currency"));
 }
 
 function syncInputs() {
@@ -256,6 +306,8 @@ $("only").addEventListener("change", render);
 $("tabs").addEventListener("click", e => { if (e.target.dataset.tab) { state.tab = e.target.dataset.tab; render(); } });
 $("activities").addEventListener("click", e => { if (e.target.dataset.activity) { state.activity = e.target.dataset.activity; render(); } });
 $("rows").addEventListener("click", e => {
+  const fav = e.target.dataset.fav;
+  if (fav) { state.favs.has(fav) ? state.favs.delete(fav) : state.favs.add(fav); save(); render(); return; }
   const info = e.target.dataset.info;
   if (info) { state.open.has(info) ? state.open.delete(info) : state.open.add(info); render(); return; }
   const name = e.target.dataset.edit;
@@ -279,7 +331,7 @@ setInterval(() => {
 
 syncInputs(); render();
 // Reload prices when you switch back to the app.
-document.addEventListener("visibilitychange", () => { if (!document.hidden) location.reload(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("buyAmt").value && !$("sellAmt").value) location.reload(); });
 </script>
 </body>
 </html>

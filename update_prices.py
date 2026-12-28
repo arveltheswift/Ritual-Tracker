@@ -21,8 +21,23 @@ UNIQUES = ["UniqueAccessories", "UniqueArmours", "UniqueWeapons", "UniqueJewels"
 def get(path, **params):
     url = BASE + path + ("?" + urllib.parse.urlencode(params) if params else "")
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+    for attempt in range(1, 5):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.load(response)
+        except OSError:  # dropped connection, timeout, temporary server error
+            if attempt == 4:
+                raise
+            time.sleep(attempt * 3)
+
+
+def try_get(path, **params):
+    """Like get, but a category that keeps failing is skipped instead of losing everything."""
+    try:
+        return get(path, **params)
+    except (OSError, ValueError) as error:
+        print(f"Skipped {params.get('type')}: {error!r}")
+        return None
 
 
 def ex_per(core, currency):
@@ -44,7 +59,11 @@ def update():
             change[name] = round(spark["totalChange"])
 
     for kind in EXCHANGE:
-        data = get("/exchange/current/overview", league=league, type=kind)
+        fetch = get if kind == "Currency" else try_get  # the rates come from Currency
+        data = fetch("/exchange/current/overview", league=league, type=kind)
+        if data is None:
+            continue
+        time.sleep(1)  # be gentle with poe.ninja
         core = core or data["core"]
         names = {i["id"]: i["name"] for i in (data.get("items") or []) + (data["core"].get("items") or [])}
         for line in data["lines"]:
@@ -56,7 +75,10 @@ def update():
         print(f"{kind}: {len(data['lines'])} lines, {sum(l['id'] in names for l in data['lines'])} named")
 
     for kind in UNIQUES:
-        data = get("/stash/current/item/overview", league=league, type=kind)
+        data = try_get("/stash/current/item/overview", league=league, type=kind)
+        if data is None:
+            continue
+        time.sleep(1)
         unique_core = data.get("core") or core
         best = {}  # an item can have variants: keep the most commonly listed one
         for line in data["lines"]:

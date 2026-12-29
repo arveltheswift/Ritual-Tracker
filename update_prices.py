@@ -103,14 +103,14 @@ def find_flips(league):
                           "volume": min(usable[buy][1], usable[sell][1])})
     flips.sort(key=lambda f: f["gain"], reverse=True)
     print(f"Flips: {len(markets)} markets, {len(price)} items priced, {len(flips)} flips found")
-    return {"hour": hour, "worth": worth, "list": flips[:30]}
+    return {"hour": hour, "worth": worth, "list": flips[:150]}
 
 
 def update():
     league = get("/leagues")[0]["id"]  # first entry is the current league
     items, core = {}, None
     cats, change, thin = {}, {}, []
-    icons = {}
+    icons, history = {}, {}
 
     def picture(name, path):
         if path:  # paths without a domain live on the game's own image server
@@ -120,6 +120,9 @@ def update():
         spark = line.get("sparkline") or line.get("sparkLine") or {}
         if spark.get("totalChange") is not None:
             change[name] = round(spark["totalChange"])
+        points = [p for p in (spark.get("data") or []) if p is not None]
+        if len(points) > 1:  # % change since the start of the last 7 days
+            history[name] = [round(p, 1) for p in points]
 
     for kind in EXCHANGE:
         fetch = get if kind == "Currency" else try_get  # the rates come from Currency
@@ -171,9 +174,10 @@ def update():
         flips = None
 
     result = {"ts": int(time.time()), "flips": flips, "updated": datetime.now().strftime("%d %b %Y %H:%M"), "league": league,
-              "exPerDiv": round(ex_div, 2), "exPerChaos": round(ex_chaos, 2), "items": items, "cats": cats, "change": change, "thin": thin, "icons": icons}
+              "exPerDiv": round(ex_div, 2), "exPerChaos": round(ex_chaos, 2), "items": items, "cats": cats, "change": change, "thin": thin, "icons": icons, "history": history}
     out = Path(__file__).with_name("prices.js")
     out.write_text("window.LIVE_PRICES = " + json.dumps(result) + ";", encoding="utf-8")
+    print(f"History: {len(history)}, for example {next(iter(history.values()), None)}")
     print(f"Pictures: {len(icons)}, for example {next(iter(icons.values()), None)}")
     print(f"Saved {len(items)} prices ({league}). 1 Divine = {ex_div:.0f} Ex, 1 Chaos = {ex_chaos:.1f} Ex")
 

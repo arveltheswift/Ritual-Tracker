@@ -56,6 +56,12 @@
     <p id="totals"></p>
     <p id="result" class="font-bold"></p>
   </section>
+  <div id="budgetRow" class="hidden rounded-xl border border-zinc-800 bg-zinc-900 p-4 text-sm">
+    <div class="flex flex-wrap items-center gap-2"><label for="budget" class="font-semibold">My budget</label>
+      <input id="budget" type="number" min="0" step="any" placeholder="5" class="w-24 rounded border border-zinc-700 px-2 py-1">
+      <select id="budgetCur" aria-label="Budget currency" class="rounded bg-zinc-800 p-1"><option value="div">Divine</option><option value="ex">Exalted</option><option value="chaos">Chaos</option></select></div>
+    <p class="pt-1 text-xs text-zinc-500">Leave empty to see batches of about 1 Divine. With a budget, a batch is also capped at 10% of what traded that hour.</p>
+  </div>
   <ul id="rows" class="space-y-2"></ul>
   <button id="more" class="hidden w-full rounded-lg bg-zinc-800 py-2 text-sm">Show more</button>
   <p class="text-xs text-zinc-500">Tap a Div value to type your own. "?" means no price was found, so check the trade site. Unique prices depend heavily on the rolls. A deferred favour still costs Tribute, so check you can afford it.</p>
@@ -176,8 +182,8 @@ const $ = id => document.getElementById(id);
 const KEY = "ritualTracker.v1";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ view: state.view, favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
+const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), charts: new Set(), budget: saved.budget || "", budgetCur: saved.budgetCur || "div", favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ budget: state.budget, budgetCur: state.budgetCur, view: state.view, favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
 
 const live = () => window.LIVE_PRICES;
 const rates = () => ({
@@ -214,6 +220,7 @@ function render() {
   $("tabs").innerHTML = view === "Drops" && state.activity === "Ritual" && !q ? Object.keys(DATA).map(t => button("tab", t, t === state.tab)).join("") : "";
   for (const id of ["cards", "minRow", "onlyRow", "reset"]) $(id).classList.toggle("hidden", flips);
   $("calc").classList.toggle("hidden", !flips);
+  $("budgetRow").classList.toggle("hidden", !flips);
   $("more").classList.add("hidden");
   calculate();
   if (flips) return renderFlips();
@@ -248,6 +255,7 @@ function render() {
           <button data-info="${esc(name)}" aria-label="Where it drops" aria-expanded="${state.open.has(name)}" class="h-8 w-8 rounded-full border border-zinc-600 text-sm">i</button>
         </div>
       </div>
+      ${live()?.history?.[name] && state.prices[name] == null ? `<button data-chart="${esc(name)}" aria-expanded="${state.charts.has(name)}" class="mt-2 text-xs underline text-zinc-400">📈 ${state.charts.has(name) ? "Hide" : "Price history"}</button>${state.charts.has(name) ? chart(name, ex) : ""}` : ""}
       ${state.open.has(name) ? `<p class="mt-2 rounded-lg bg-zinc-800 p-2 text-sm"><b>Drops from:</b> ${esc(info)}</p>` : ""}
       <div class="mt-2 grid grid-cols-3 gap-2 text-sm">
         <button class="text-left underline decoration-dotted" data-edit="${esc(name)}">${div} Div</button>
@@ -268,10 +276,26 @@ const UNIT = { div: "Divine", ex: "Exalted", chaos: "Chaos" };
 // "20 for 1 Divine" reads better than "0.05 Divine each".
 const rate = (price, cur) => price < 1 ? `${fmt(1 / price)} for 1 ${UNIT[cur]}` : `${fmt(price)} ${UNIT[cur]} each`;
 
-// Profit in Exalted for a batch that sells for about 1 Divine.
-function batchProfit(f, w) {
-  const qty = Math.max(1, Math.round(w.div / (f.sellPrice * w[f.sell])));
-  return qty * (f.sellPrice * w[f.sell] - f.buyPrice * w[f.buy]);
+// How many to buy: what the budget covers, or about 1 Divine of sales if no budget is set.
+function batchSize(f, w) {
+  const budget = parseFloat(state.budget) * w[state.budgetCur];
+  if (!(budget > 0)) return Math.max(1, Math.round(w.div / (f.sellPrice * w[f.sell])));
+  return Math.min(Math.floor(budget / (f.buyPrice * w[f.buy]) + 1e-9), Math.max(1, Math.floor(f.volume * 0.1)));
+}
+const batchProfit = (f, w) => batchSize(f, w) * (f.sellPrice * w[f.sell] - f.buyPrice * w[f.buy]);
+
+// 7-day line chart. History is stored as % change since the first day.
+function chart(name, ex) {
+  const h = live().history[name], last = 1 + h[h.length - 1] / 100;
+  if (!(last > 0) || ex == null) return "";
+  const values = h.map(p => live().items[name] * (1 + p / 100) / last);
+  const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
+  const points = values.map((v, i) => `${(i / (values.length - 1) * 296 + 2).toFixed(1)},${(58 - (v - min) / span * 54).toFixed(1)}`).join(" ");
+  const color = values[values.length - 1] >= values[0] ? "#34d399" : "#f87171";
+  const show = v => v >= rates().div ? (v / rates().div).toFixed(2) + " Div" : fmt(v) + " Ex";
+  return `<div class="mt-2 rounded-lg bg-zinc-800 p-2 text-xs"><svg viewBox="0 0 300 60" role="img" aria-label="Price over the last 7 days" style="width:100%;height:60px"><polyline points="${points}" fill="none" stroke="${color}" stroke-width="2"/></svg>
+    <div class="flex justify-between text-zinc-400"><span>7 days ago: ${show(values[0])}</span><span>Now: ${show(values[values.length - 1])}</span></div>
+    <div class="text-zinc-500">Low ${show(min)} · High ${show(max)}</div></div>`;
 }
 
 // The item's picture, if the price fetch found one. It hides itself if it can't load.
@@ -286,9 +310,9 @@ function renderFlips() {
     ? "Biggest profit first. Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
     : "No exchange data yet. The calculator still works.";
   const q = $("search").value.toLowerCase();
-  $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).sort((a, b) => batchProfit(b, flips.worth) - batchProfit(a, flips.worth)).map(f => {
+  $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).filter(f => batchSize(f, flips.worth) >= 1).sort((a, b) => batchProfit(b, flips.worth) - batchProfit(a, flips.worth)).map(f => {
     const w = flips.worth;
-    const qty = Math.max(1, Math.round(w.div / (f.sellPrice * w[f.sell])));  // about 1 Divine of sales
+    const qty = batchSize(f, w);
     const cost = qty * f.buyPrice, gain = qty * f.sellPrice;
     const profit = gain * w[f.sell] - cost * w[f.buy];
     return `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-1">
@@ -297,7 +321,7 @@ function renderFlips() {
       <div class="text-sm">2. Sell all ${qty.toLocaleString("en-US")} for <b>${money(gain, f.sell, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.sellPrice, f.sell)}</div></div>
       <div class="text-sm font-semibold text-emerald-400">Profit: ${money(profit / w.div, "div", w)}</div>
       <div class="text-xs text-zinc-500">${f.volume.toLocaleString("en-US")} traded that hour · ⏱ fetched ${when(live().ts)}</div></li>`;
-  }).join("");
+  }).slice(0, 30).join("") || `<li class="p-4 text-center text-zinc-500">No flips to show for this budget or search.</li>`;
 }
 
 // "1.00 Div (368 Ex)", with the Exalted value smaller.
@@ -366,6 +390,8 @@ $("activities").addEventListener("click", e => {
 $("rows").addEventListener("click", e => {
   const fav = e.target.dataset.fav;
   if (fav) { state.favs.has(fav) ? state.favs.delete(fav) : state.favs.add(fav); save(); render(); return; }
+  const graph = e.target.dataset.chart;
+  if (graph) { state.charts.has(graph) ? state.charts.delete(graph) : state.charts.add(graph); render(); return; }
   const info = e.target.dataset.info;
   if (info) { state.open.has(info) ? state.open.delete(info) : state.open.add(info); render(); return; }
   const name = e.target.dataset.edit;
@@ -396,6 +422,9 @@ $("refresh").addEventListener("click", () => {
     $("refreshNote").textContent = !ok ? "Couldn't load. Check your internet." : live()?.ts !== before ? "Updated." : "Already the newest prices.";
   });
 });
+
+$("budget").value = state.budget; $("budgetCur").value = state.budgetCur;
+for (const id of ["budget", "budgetCur"]) $(id).addEventListener("input", () => { state.budget = $("budget").value; state.budgetCur = $("budgetCur").value; save(); render(); });
 
 syncInputs(); render();
 // Reload prices when you switch back to the app.

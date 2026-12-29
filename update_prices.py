@@ -3,6 +3,7 @@
 Run once:        python update_prices.py
 Keep updating:   python update_prices.py --watch     (Ctrl+C to stop)
 """
+from statistics import median
 import json
 import sys
 import time
@@ -19,6 +20,8 @@ EXCHANGE = ["Currency", "Ritual", "Fragments", "Abyss", "Expedition", "Delirium"
 UNIQUES = ["UniqueAccessories", "UniqueArmours", "UniqueWeapons", "UniqueJewels",
            "UniqueFlasks", "UniqueCharms", "UniqueSanctumRelics", "UniqueTablets", "PrecursorTablets"]
 
+
+SITE = "https://arveltheswift.github.io/Ritual-Tracker/"
 
 def get(path, **params):
     url = BASE + path + ("?" + urllib.parse.urlencode(params) if params else "")
@@ -119,6 +122,109 @@ def find_flips(league):
     return {"hour": hour, "worth": worth, "list": flips[:150]}
 
 
+def hour_prices(markets, names):
+    """One hour of exchange trades as {item: [average price in Exalted, items traded]}."""
+    totals = {}  # item -> {hub: [hub currency traded, items traded]}
+    for market in markets:
+        pair = market.get("market_pair") or market["market_id"].split("|")
+        traded = market.get("volume_traded", {})
+        for item, hub in (pair, pair[::-1]):
+            hub_name, item_name = names.get(hub), names.get(item)
+            if hub_name in HUBS and item_name and traded.get(item) and traded.get(hub):
+                totals.setdefault(item_name, {})[HUBS[hub_name]] = [traded[hub], traded[item]]
+    try:
+        worth = {"ex": 1}
+        for hub, orb in (("div", "Divine Orb"), ("chaos", "Chaos Orb")):
+            paid, got = totals[orb]["ex"]
+            worth[hub] = paid / got
+    except KeyError:
+        return {}
+    out = {}
+    for name, by_hub in totals.items():
+        if name not in HUBS:
+            units = sum(t[1] for t in by_hub.values())
+            out[name] = [round(sum(t[0] * worth[h] for h, t in by_hub.items()) / units, 3), units]
+    return out
+
+
+def collect_history(league):
+    """The last 7 days, hour by hour. Keeps what the last run published and adds the new hours."""
+    try:
+        old = download(SITE + "history.json")
+        hours = old["hours"] if old["league"] == league else {}
+    except Exception as error:
+        print("No earlier history:", repr(error))
+        hours = {}
+    newest = (int(time.time()) // 3600 - 1) * 3600
+    wanted = [newest - i * 3600 for i in range(168)]
+    hours = {k: v for k, v in hours.items() if int(k) >= wanted[-1]}
+    names, added, started = None, 0, time.time()
+    for hour in wanted:
+        if str(hour) in hours or time.time() - started > 240:
+            continue
+        try:
+            names = names or {key: item["name"] for key, item in download(NAMES).items()}
+            found = hour_prices([m for m in download(FEED + str(hour))["markets"] if m["league"] == league], names)
+        except Exception as error:
+            print("Stopped filling history:", repr(error))
+            break  # the next run carries on
+        if found:
+            hours[str(hour)] = found
+            added += 1
+        time.sleep(0.3)
+    Path(__file__).with_name("history.json").write_text(json.dumps({"league": league, "hours": hours}), encoding="utf-8")
+    print(f"Trend history: {len(hours)} hours stored, {added} new")
+    return hours
+
+
+def find_trends(hours):
+    """Looks for a time of day when an item is usually cheap, and one when it is usually dear."""
+    series = {}
+    for hour, items in hours.items():
+        for name, (price, units) in items.items():
+            series.setdefault(name, {})[int(hour)] = (price, units)
+    out = []
+    for name, points in series.items():
+        traded = sum(units for _, units in points.values())
+        if len(points) < 72 or traded < 200:
+            continue  # too little trading to read anything into
+        grouped = {}  # (day, 3 hour block) -> prices
+        for hour, (price, _) in points.items():
+            grouped.setdefault((hour // 86400, hour % 86400 // 10800), []).append(price)
+        blocks = {key: median(v) for key, v in grouped.items()}
+        days = {}
+        for (day, block), price in blocks.items():
+            days.setdefault(day, []).append(price)
+        level = {day: median(v) for day, v in days.items() if len(v) >= 6}
+        relative = {}  # block -> price compared with the rest of that day
+        for (day, block), price in blocks.items():
+            if day in level:
+                relative.setdefault(block, []).append(price / level[day])
+        typical = {block: median(v) for block, v in relative.items() if len(v) >= 3}
+        if len(typical) < 6:
+            continue
+        buy, sell = min(typical, key=typical.get), max(typical, key=typical.get)
+        # What buying in one block and selling at the next dear block would really have made
+        results = []
+        for (day, block), price in blocks.items():
+            later = (day if sell > buy else day + 1, sell)
+            if block == buy and later in blocks:
+                results.append(blocks[later] / price - 1)
+        if len(results) < 3:
+            continue
+        gain = median(results) * 100
+        wins = sum(r > 0 for r in results)
+        now = level[max(level)]
+        solid = len(results) >= 5 and wins / len(results) >= 0.75 and 5 <= gain <= 60
+        out.append({"name": name, "buyHour": buy * 3, "sellHour": sell * 3, "buy": round(now * typical[buy], 2),
+                    "sell": round(now * typical[sell], 2), "last": points[max(points)][0], "gain": round(gain, 1),
+                    "wins": wins, "days": len(results), "daily": round(traded * 24 / len(points)), "solid": solid})
+    out.sort(key=lambda t: (t["solid"], t["gain"]), reverse=True)
+    print(f"Trends: {len(out)} items checked, {sum(t['solid'] for t in out)} with a steady daily pattern")
+    print("Example:", [t for t in out if "Netol" in t["name"]] or out[:1])
+    return out
+
+
 def update():
     league = get("/leagues")[0]["id"]  # first entry is the current league
     items, core = {}, None
@@ -186,7 +292,13 @@ def update():
         print("Skipped flips:", repr(error))
         flips = None
 
-    result = {"ts": int(time.time()), "flips": flips, "updated": datetime.now().strftime("%d %b %Y %H:%M"), "league": league,
+    try:
+        trends = find_trends(collect_history(league))
+    except Exception as error:
+        print("Skipped trends:", repr(error))
+        trends = None
+
+    result = {"ts": int(time.time()), "trends": trends, "flips": flips, "updated": datetime.now().strftime("%d %b %Y %H:%M"), "league": league,
               "exPerDiv": round(ex_div, 2), "exPerChaos": round(ex_chaos, 2), "items": items, "cats": cats, "change": change, "thin": thin, "icons": icons, "history": history}
     out = Path(__file__).with_name("prices.js")
     out.write_text("window.LIVE_PRICES = " + json.dumps(result) + ";", encoding="utf-8")

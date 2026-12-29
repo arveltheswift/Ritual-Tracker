@@ -162,7 +162,7 @@ const EXTRA = {
  "Expedition": [["Uhtred's Saga",160,"e"],["Olroth's Saga",86,"e"],["Medved's Saga",64,"e"],["Vorana's Saga",21,"e"]],
  "Delirium": [], "Breach": []
 };
-const VIEWS = ["Flips", "Drops", "Market"];
+const VIEWS = ["Flips", "Trends", "Drops", "Market"];
 const ACTIVITIES = ["Ritual", "Abyss", "Expedition", "Delirium", "Breach"];
 // Market filter chips: label -> poe.ninja category.
 const MARKET = { "All": "", "★ Favorites": "fav", "Currency": "Currency", "Ritual": "Ritual", "Abyss": "Abyss", "Expedition": "Expedition", "Delirium": "Delirium",
@@ -246,22 +246,23 @@ function render() {
 
   const button = (attr, value, on) => `<button data-${attr}="${value}" class="rounded-lg px-3 py-2 text-sm ${on ? "bg-amber-400 text-zinc-950 font-semibold" : "bg-zinc-800"}">${value}</button>`;
   const q = $("search").value.toLowerCase();
-  const view = state.view, market = view === "Market", flips = view === "Flips";
+  const view = state.view, market = view === "Market", flips = view === "Flips", trends = view === "Trends";
   $("views").innerHTML = VIEWS.map(t => button("view", t, t === view)).join("");
   $("activities").innerHTML = view === "Drops" ? ACTIVITIES.map(t => button("activity", t, t === state.activity)).join("")
     : market ? Object.keys(MARKET).map(t => button("market", t, t === state.market)).join("") : "";
   $("tabs").innerHTML = view === "Drops" && state.activity === "Ritual" && !q ? Object.keys(DATA).map(t => button("tab", t, t === state.tab)).join("") : "";
-  for (const id of ["cards", "minRow", "onlyRow", "reset"]) $(id).classList.toggle("hidden", flips);
+  for (const id of ["cards", "minRow", "onlyRow", "reset"]) $(id).classList.toggle("hidden", flips || trends);
   $("calc").classList.toggle("hidden", !flips);
   $("help").classList.toggle("hidden", !flips);
   $("sortRow").classList.toggle("hidden", !flips);
   $("safeRow").classList.toggle("hidden", !flips);
   $("window").classList.toggle("hidden", !(view === "Drops" && state.activity === "Ritual"));
   renderWindow();
-  $("budgetRow").classList.toggle("hidden", !flips);
+  $("budgetRow").classList.toggle("hidden", !flips && !trends);
   $("more").classList.add("hidden");
   calculate();
   if (flips) return renderFlips();
+  if (trends) return renderTrends();
 
   let list = entries().map(x => ({ ...x, ex: priceInEx([x.name, "", x.amount, x.unit]) }))
     .filter(x => x.name.toLowerCase().includes(q))
@@ -301,6 +302,31 @@ function render() {
         <div>${ex == null ? "?" : fmt(ex)} Ex</div>
       </div></li>`;
   }).join("") || `<li class="p-4 text-center text-zinc-500">Nothing here yet. Try another filter or refresh prices.</li>`;
+}
+
+// 15 -> "10 AM–1 PM" in your phone's own time zone.
+function block(hour) {
+  const at = h => new Date(Date.UTC(2026, 0, 15, h)).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(":00", "");
+  return at(hour) + "–" + at(hour + 3);
+}
+function renderTrends() {
+  const all = live()?.trends, r = rates(), q = $("search").value.trim().toLowerCase();
+  $("note").textContent = all
+    ? "Items that were usually cheap at one time of day and dearer at another over the last week (your local time). Past patterns can stop at any moment: these are estimates, not promises. Search any item to check it."
+    : "No trend data yet. It appears after the next price update.";
+  const budget = parseFloat(state.budget) * ({ ex: 1, div: r.div, chaos: r.chaos })[state.budgetCur];
+  const list = (all || []).filter(t => q ? t.name.toLowerCase().includes(q) : t.solid).slice(0, 30);
+  $("rows").innerHTML = list.map(t => {
+    const qty = budget > 0 ? Math.min(Math.floor(budget / t.buy), Math.max(1, Math.floor(t.daily * 0.05))) : 1;
+    const gain = qty * t.buy * t.gain / 100;
+    return `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-1">
+      <div class="flex justify-between gap-2"><span class="flex items-center gap-2">${icon(t.name)}<b>${esc(t.name)}</b></span><span class="font-bold ${t.gain > 0 ? "text-emerald-400" : "text-red-400"}">${t.gain > 0 ? "+" : ""}${t.gain}%</span></div>
+      ${t.solid ? "" : `<div class="text-xs text-red-400">Weak pattern: don't count on it.</div>`}
+      <div class="text-sm">Buy <b>${block(t.buyHour)}</b> at about <b>${fmt(t.buy)} Ex</b></div>
+      <div class="text-sm">Sell <b>${block(t.sellHour)}</b> at about <b>${fmt(t.sell)} Ex</b></div>
+      ${qty > 0 ? `<div class="text-sm font-semibold ${gain > 0 ? "text-emerald-400" : "text-red-400"}">Estimate: ${fmt(Math.abs(gain))} Ex ${gain > 0 ? "profit" : "loss"} on ${qty.toLocaleString("en-US")}</div>` : `<div class="text-sm text-zinc-500">Your budget is below one of these.</div>`}
+      <div class="text-xs text-zinc-500">Went up ${t.wins} of ${t.days} days · last trade average ${fmt(t.last)} Ex</div></li>`;
+  }).join("") || `<li class="p-4 text-center text-zinc-500">${q ? "Not enough trading to judge this item." : "No steady daily pattern right now."}</li>`;
 }
 
 // Ritual window helper: the items on offer, most valuable first.

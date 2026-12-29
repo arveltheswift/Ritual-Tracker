@@ -215,7 +215,23 @@ def find_trends(hours):
         gain = median(results) * 100
         wins = sum(r > 0 for r in results)
         now = level[max(level)]
-        solid = len(results) >= 5 and wins / len(results) >= 0.75 and 5 <= gain <= 60
+        # Fair test: pick the times from the older days only, then try them on the last 3 days
+        last_day = max(day for day, _ in blocks)
+        older = {}
+        for block, values in relative.items():
+            early = [blocks[d, b] / level[d] for d, b in blocks if b == block and d in level and d <= last_day - 3]
+            if len(early) >= 2:
+                older[block] = median(early)
+        tested = []
+        if len(older) >= 6:
+            cheap, dear = min(older, key=older.get), max(older, key=older.get)
+            for (day, block), price in blocks.items():
+                later = (day if dear > cheap else day + 1, dear)
+                if day > last_day - 3 and block == cheap and later in blocks:
+                    tested.append(blocks[later] / price - 1)
+        value = traded * 24 / len(points) * now  # Exalted traded per day
+        solid = (len(results) >= 6 and wins >= len(results) - 1 and 5 <= gain <= 60
+                 and len(tested) >= 2 and median(tested) > 0.02 and value >= 10000)
         out.append({"name": name, "buyHour": buy * 3, "sellHour": sell * 3, "buy": round(now * typical[buy], 2),
                     "sell": round(now * typical[sell], 2), "last": points[max(points)][0], "gain": round(gain, 1),
                     "wins": wins, "days": len(results), "daily": round(traded * 24 / len(points)), "solid": solid})

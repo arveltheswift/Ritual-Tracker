@@ -310,6 +310,7 @@ function block(hour) {
   return at(hour) + "–" + at(hour + 3);
 }
 function renderTrends() {
+  const price = ex => ex >= rates().div ? `${fmt(ex / rates().div)} Div` : `${fmt(ex)} Ex`;
   const all = live()?.trends, r = rates(), q = $("search").value.trim().toLowerCase();
   $("note").textContent = all
     ? "Items that were usually cheap at one time of day and dearer at another over the last week (your local time). Past patterns can stop at any moment: these are estimates, not promises. Search any item to check it."
@@ -322,10 +323,10 @@ function renderTrends() {
     return `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-1">
       <div class="flex justify-between gap-2"><span class="flex items-center gap-2">${icon(t.name)}<b>${esc(t.name)}</b></span><span class="font-bold ${t.gain > 0 ? "text-emerald-400" : "text-red-400"}">${t.gain > 0 ? "+" : ""}${t.gain}%</span></div>
       ${t.solid ? "" : `<div class="text-xs text-red-400">Weak pattern: don't count on it.</div>`}
-      <div class="text-sm">Buy <b>${block(t.buyHour)}</b> at about <b>${fmt(t.buy)} Ex</b></div>
-      <div class="text-sm">Sell <b>${block(t.sellHour)}</b> at about <b>${fmt(t.sell)} Ex</b></div>
-      ${qty > 0 ? `<div class="text-sm font-semibold ${gain > 0 ? "text-emerald-400" : "text-red-400"}">Estimate: ${fmt(Math.abs(gain))} Ex ${gain > 0 ? "profit" : "loss"} on ${qty.toLocaleString("en-US")}</div>` : `<div class="text-sm text-zinc-500">Your budget is below one of these.</div>`}
-      <div class="text-xs text-zinc-500">Went up ${t.wins} of ${t.days} days · last trade average ${fmt(t.last)} Ex</div></li>`;
+      <div class="text-sm">Buy <b>${block(t.buyHour)}</b> at about <b>${price(t.buy)}</b></div>
+      <div class="text-sm">Sell <b>${block(t.sellHour)}</b> at about <b>${price(t.sell)}</b></div>
+      ${qty > 0 ? `<div class="text-sm font-semibold ${gain > 0 ? "text-emerald-400" : "text-red-400"}">Estimate: ${price(Math.abs(gain))} ${gain > 0 ? "profit" : "loss"} on ${qty.toLocaleString("en-US")}</div>` : `<div class="text-sm text-zinc-500">Your budget is below one of these.</div>`}
+      <div class="text-xs text-zinc-500">Went up ${t.wins} of ${t.days} days · last trade average ${price(t.last)}</div></li>`;
   }).join("") || `<li class="p-4 text-center text-zinc-500">${q ? "Not enough trading to judge this item." : "No steady daily pattern right now."}</li>`;
 }
 

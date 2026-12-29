@@ -1,7 +1,7 @@
 name: Update prices and publish
 on:
   schedule:
-    - cron: "17 * * * *"   # once an hour
+    - cron: "7,27,47 * * * *"   # three tries an hour, GitHub often skips some
   workflow_dispatch:        # lets you press "Run workflow"
   push:
     branches: [main]

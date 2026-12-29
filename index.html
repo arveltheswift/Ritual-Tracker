@@ -249,7 +249,7 @@ const rate = (price, cur) => price < 1 ? `${fmt(1 / price)} for 1 ${UNIT[cur]}` 
 function renderFlips() {
   const flips = live()?.flips;
   $("note").textContent = flips
-    ? "Average trades from the hour starting " + when(flips.hour, true) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
+    ? "Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
     : "No exchange data yet. The calculator still works.";
   $("rows").innerHTML = (flips?.list || []).map(f => {
     const w = flips.worth;
@@ -261,7 +261,7 @@ function renderFlips() {
       <div class="text-sm">1. Buy <b>${qty.toLocaleString("en-US")}</b> for <b>${money(cost, f.buy, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.buyPrice, f.buy)}</div></div>
       <div class="text-sm">2. Sell all ${qty.toLocaleString("en-US")} for <b>${money(gain, f.sell, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.sellPrice, f.sell)}</div></div>
       <div class="text-sm font-semibold text-emerald-400">Profit: ${money(profit / w.div, "div", w)}</div>
-      <div class="text-xs text-zinc-500">${f.volume.toLocaleString("en-US")} traded that hour · ⏱ ${when(flips.hour)}</div></li>`;
+      <div class="text-xs text-zinc-500">${f.volume.toLocaleString("en-US")} traded that hour · ⏱ fetched ${when(live().ts)}</div></li>`;
   }).join("");
 }
 

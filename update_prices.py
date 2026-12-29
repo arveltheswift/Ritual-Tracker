@@ -71,6 +71,11 @@ def find_flips(league):
             hour -= back * 3600
             break
 
+    for market in markets:  # temporary: show what one item's raw data looks like
+        ids = market.get("market_pair") or market["market_id"].split("|")
+        if any(names.get(i) in ("Omen of Amelioration", "Breachstone") for i in ids):
+            print("SAMPLE", json.dumps({k: ({names.get(i, i): v for i, v in val.items()} if isinstance(val, dict) else [names.get(i, i) for i in val] if isinstance(val, list) else None) for k, val in market.items()}))
+
     # price[item][hub] = (average hub currency paid per item, number of items traded)
     price = {}
     for market in markets:

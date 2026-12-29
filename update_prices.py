@@ -110,6 +110,11 @@ def update():
     league = get("/leagues")[0]["id"]  # first entry is the current league
     items, core = {}, None
     cats, change, thin = {}, {}, []
+    icons = {}
+
+    def picture(name, path):
+        if path:  # paths without a domain live on the game's own image server
+            icons[name] = path if path.startswith("http") else "https://web.poecdn.com" + path
 
     def trend(name, line):
         spark = line.get("sparkline") or line.get("sparkLine") or {}
@@ -124,6 +129,8 @@ def update():
         time.sleep(1)  # be gentle with poe.ninja
         core = core or data["core"]
         names = {i["id"]: i["name"] for i in (data.get("items") or []) + (data["core"].get("items") or [])}
+        for i in (data.get("items") or []) + (data["core"].get("items") or []):
+            picture(i["name"], i.get("image") or i.get("icon"))
         for line in data["lines"]:
             if line["id"] in names and line.get("primaryValue") is not None:
                 primary = data["core"]["primary"]
@@ -148,6 +155,7 @@ def update():
         for name, line in best.items():
             items[name] = line["primaryValue"] * ex_per(unique_core, unique_core["primary"])
             cats[name] = "Uniques"
+            picture(name, line.get("icon") or line.get("image"))
             trend(name, line)
             if line.get("listingCount", 0) < 5:
                 thin.append(name)  # too few listings to trust in the market list
@@ -163,9 +171,10 @@ def update():
         flips = None
 
     result = {"ts": int(time.time()), "flips": flips, "updated": datetime.now().strftime("%d %b %Y %H:%M"), "league": league,
-              "exPerDiv": round(ex_div, 2), "exPerChaos": round(ex_chaos, 2), "items": items, "cats": cats, "change": change, "thin": thin}
+              "exPerDiv": round(ex_div, 2), "exPerChaos": round(ex_chaos, 2), "items": items, "cats": cats, "change": change, "thin": thin, "icons": icons}
     out = Path(__file__).with_name("prices.js")
     out.write_text("window.LIVE_PRICES = " + json.dumps(result) + ";", encoding="utf-8")
+    print(f"Pictures: {len(icons)}, for example {next(iter(icons.values()), None)}")
     print(f"Saved {len(items)} prices ({league}). 1 Divine = {ex_div:.0f} Ex, 1 Chaos = {ex_chaos:.1f} Ex")
 
 

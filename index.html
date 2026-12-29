@@ -241,7 +241,7 @@ function render() {
     const trend = move == null || state.prices[name] != null ? "" : `<span class="${move >= 0 ? "text-emerald-400" : "text-red-400"}"> ${move >= 0 ? "▲" : "▼"} ${Math.abs(move)}% (7d)</span>`;
     return `<li class="rounded-xl border p-3 ${buy ? "border-emerald-700 bg-emerald-950/40" : "border-zinc-800 bg-zinc-900"}">
       <div class="flex items-start justify-between gap-2">
-        <div><div class="font-semibold">${market ? (i + 1) + ". " : ""}${esc(name)}${state.prices[name] != null ? " ✎" : ""}</div><div class="text-xs text-zinc-400">${esc(source)}${trend} <span class="text-zinc-500">· ⏱ ${stamp}</span></div></div>
+        <div class="flex min-w-0 items-center gap-2">${icon(name)}<div><div class="font-semibold">${market ? (i + 1) + ". " : ""}${esc(name)}${state.prices[name] != null ? " ✎" : ""}</div><div class="text-xs text-zinc-400">${esc(source)}${trend} <span class="text-zinc-500">· ⏱ ${stamp}</span></div></div></div>
         <div class="flex items-center gap-2">
           <span class="whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold ${badge[1]}">${badge[0]}</span>
           <button data-fav="${esc(name)}" aria-label="Favorite" aria-pressed="${state.favs.has(name)}" class="h-8 w-8 text-lg ${state.favs.has(name) ? "text-amber-400" : "text-zinc-500"}">${state.favs.has(name) ? "★" : "☆"}</button>
@@ -274,6 +274,12 @@ function batchProfit(f, w) {
   return qty * (f.sellPrice * w[f.sell] - f.buyPrice * w[f.buy]);
 }
 
+// The item's picture, if the price fetch found one. It hides itself if it can't load.
+function icon(name) {
+  const url = live()?.icons?.[name];
+  return url ? `<img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="width:32px;height:32px;object-fit:contain;flex:none">` : "";
+}
+
 function renderFlips() {
   const flips = live()?.flips;
   $("note").textContent = flips
@@ -286,7 +292,7 @@ function renderFlips() {
     const cost = qty * f.buyPrice, gain = qty * f.sellPrice;
     const profit = gain * w[f.sell] - cost * w[f.buy];
     return `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-1">
-      <div class="flex justify-between gap-2"><b>${esc(f.name)}</b><span class="font-bold text-emerald-400">+${f.profit}%</span></div>
+      <div class="flex justify-between gap-2"><span class="flex items-center gap-2">${icon(f.name)}<b>${esc(f.name)}</b></span><span class="font-bold text-emerald-400">+${f.profit}%</span></div>
       <div class="text-sm">1. Buy <b>${qty.toLocaleString("en-US")}</b> for <b>${money(cost, f.buy, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.buyPrice, f.buy)}</div></div>
       <div class="text-sm">2. Sell all ${qty.toLocaleString("en-US")} for <b>${money(gain, f.sell, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.sellPrice, f.sell)}</div></div>
       <div class="text-sm font-semibold text-emerald-400">Profit: ${money(profit / w.div, "div", w)}</div>

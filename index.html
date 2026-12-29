@@ -99,13 +99,13 @@ const DATA = {
   ["Call of the Shadows","Bodach access",6.3,"e"]
  ],
  "Rite Currency": [
-  ["Perfect Chaos Orb","Rite of the Nameless",3.9,"d"],["Perfect Exalted Orb","Rite of the Nameless",2.5,"d"],
-  ["Divine Orb","Rite of the Nameless",1,"d"],["Orb of Annulment","Rite of the Nameless",148,"e"],
-  ["Greater Chaos Orb","Rite of the Nameless",51,"e"]
+  ["Perfect Chaos Orb","World drop / Rite",3.9,"d"],["Perfect Exalted Orb","World drop / Rite",2.5,"d"],
+  ["Divine Orb","World drop / Rite",1,"d"],["Orb of Annulment","World drop / Rite",148,"e"],
+  ["Greater Chaos Orb","World drop / Rite",51,"e"]
  ],
  "Chase & Boss Uniques": [
-  ["Mageblood","Rite of the Nameless (rare)",465,"d"],["Headhunter","Ritual chase unique",296.9,"d"],
-  ["Astramentis","Ritual unique (unverified)",1,"d"],["Defiance of Destiny","Ritual unique (unverified)",89,"e"],
+  ["Mageblood","Rite of the Nameless (rare)",465,"d"],["Headhunter","World drop / Ritual",296.9,"d"],
+  ["Astramentis","World drop / Rite",1,"d"],["Defiance of Destiny","World drop / Rite",89,"e"],
   ["Pragmatism","King in the Mists",8,"d"],["From Nothing","King in the Mists",14,"e"],
   ["The Burden of Shadows","King in the Mists",null,"e"],["Ingenuity","King in the Mists",1.9,"e"],
   ["Vestige of Darkness","The Bodach",null,"e"],["Forgotten Warden","The Bodach",2,"d"],
@@ -127,28 +127,41 @@ const ABYSS_OMENS = EXTRA.Abyss.map(x => x[0]);
 const SECTION_INFO = {
  "Omens": "Offered in the Ritual Favours window, bought with Tribute. You can defer it if you can't afford it yet.",
  "Boss Keys & Fragments": "Part of the Ritual boss chain.",
- "Rite Currency": "Listed under Rite of the Nameless.",
+ "Rite Currency": "World drop. May also appear in the Rite of the Nameless.",
  "Abyss": "Abyss omen: drops from rare monsters with a Lichborn modifier, mostly the last rare in an Abyssal Depths.",
  "Expedition": "Comes from Expedition.",
  "Delirium": "Listed by poe.ninja under Delirium. Exact monster or reward not confirmed.",
  "Breach": "Listed by poe.ninja under Breach. Exact monster or reward not confirmed."
 };
 const ITEM_INFO = {
- "Head of the King": "Always dropped by The King in the Mists.",
+ "Head of the King": "Always dropped by The King in the Mists. Starts the Rite of the Nameless.",
  "An Audience with the King": "Offer leftover Tribute at Rituals. Opens The King in the Mists.",
- "Call of the Shadows": "Used to reach The Bodach. Exact drop source not confirmed.",
- "Divine Orb": "Can come from the Rite of the Nameless, and drops elsewhere too.",
- "Greater Chaos Orb": "Can come from the Rite of the Nameless, and drops elsewhere too.",
- "Perfect Chaos Orb": "Rite of the Nameless source not confirmed.",
- "Perfect Exalted Orb": "Rite of the Nameless source not confirmed.",
- "Orb of Annulment": "Rite of the Nameless source not confirmed.",
- "Mageblood": "Rare chase reward in the Rite of the Nameless (needs Hour of the Nameless).",
- "Headhunter": "Rare unique, reported in Ritual Favours.",
- "Astramentis": "Ritual source not confirmed.",
- "Defiance of Destiny": "Ritual source not confirmed."
+ "Call of the Shadows": "Drops in the Rite of the Nameless maps. Used to reach The Bodach.",
+ "Divine Orb": "World drop (area level 35+). Also a Rite of the Nameless reward.",
+ "Exalted Orb": "World drop (area level 5+). Also a Rite of the Nameless reward.",
+ "Chaos Orb": "World drop (area level 12+).",
+ "Greater Chaos Orb": "World drop in higher-level areas. Also listed as a Rite of the Nameless reward.",
+ "Perfect Chaos Orb": "World drop (area level 79+). Rite of the Nameless reward not confirmed.",
+ "Perfect Exalted Orb": "World drop (area level 79+). Rite of the Nameless reward not confirmed.",
+ "Orb of Annulment": "World drop (area level 35+). Rite of the Nameless reward not confirmed.",
+ "Mageblood": "Very rare chase reward: Rite of the Nameless (needs the Hour of the Nameless passive). Other sources not confirmed.",
+ "Headhunter": "Very rare world drop. Also Ritual Favours, Rite of the Nameless, or Orb of Chance on a normal Heavy Belt.",
+ "Astramentis": "Very rare world drop. Also Rite of the Nameless (Hour of the Nameless), or Orb of Chance on a normal Stellar Amulet.",
+ "Defiance of Destiny": "World drop (area level 8+). Also Rite of the Nameless (Hour of the Nameless), or Orb of Chance on a normal Jade Amulet."
 };
 for (const n of ["Ingenuity","From Nothing","The Burden of Shadows","Pragmatism"]) ITEM_INFO[n] = "Unique drop from The King in the Mists.";
+ITEM_INFO["The Burden of Shadows"] += " One database lists it as not currently dropping.";
 for (const n of ["Vestige of Darkness","Forgotten Warden","Sylvan's Effigy","Liminal Coil","Periphery"]) ITEM_INFO[n] = "Unique drop from The Bodach.";
+
+// Rules for items that share a source, matched by name.
+const NAME_INFO = [
+ [/Liquid /, "Delirium only: monsters in the fog, Delirium bosses and Simulacrum waves."],
+ [/Simulacrum Splinter/, "Monsters in Delirium fog."],
+ [/^Simulacrum$/, "Combine 300 Simulacrum Splinters from Delirium."],
+ [/Catalyst/, "Breach: made by the Genesis Tree from Wombgifts."],
+ [/Breach Splinter/, "Monsters in Breach encounters."],
+ [/^Breachstone/, "Grown on the Genesis Tree from 300 Breach Splinters."]
+];
 
 const $ = id => document.getElementById(id);
 const KEY = "ritualTracker.v1";
@@ -280,7 +293,7 @@ for (const id of ["buyQty", "buyAmt", "buyCur", "sellQty", "sellAmt", "sellCur"]
 function entries() {
   const all = new Map();
   const add = (name, section, source, amount, unit) => {
-    if (!all.has(name)) all.set(name, { name, section, source, amount, unit, info: ITEM_INFO[name] || SECTION_INFO[section] || "Source not confirmed." });
+    if (!all.has(name)) all.set(name, { name, section, source, amount, unit, info: ITEM_INFO[name] || (NAME_INFO.find(([p]) => p.test(name)) || [])[1] || SECTION_INFO[section] || "Source not confirmed." });
   };
   for (const [section, items] of Object.entries(DATA)) for (const [n, src, amount, unit] of items) add(n, section, src, amount, unit);
   for (const [section, items] of Object.entries(EXTRA)) for (const [n, amount, unit] of items) add(n, section, section, amount, unit);

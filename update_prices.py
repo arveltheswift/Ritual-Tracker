@@ -234,13 +234,13 @@ def find_trends(hours):
                     tested.append(blocks[later] / price - 1)
         value = traded * 24 / len(points) * now * divine  # Exalted traded per day
         solid = (len(results) >= 6 and wins >= len(results) - 1 and 5 <= gain <= 60
-                 and len(tested) >= 2 and median(tested) > 0.02 and value >= 10000)
+                 and len(tested) >= 2 and median(tested) > 0.02 and value >= 100 * divine)  # only busy items: 100 Divine a day or more
         out.append({"name": name, "buyHour": buy * 3, "sellHour": sell * 3, "buy": round(now * typical[buy] * divine, 2),
                     "sell": round(now * typical[sell] * divine, 2), "last": round(points[max(points)][0] * divine, 2), "gain": round(gain, 1),
                     "wins": wins, "days": len(results), "daily": round(traded * 24 / len(points)), "solid": solid})
-    out.sort(key=lambda t: (t["solid"], t["gain"]), reverse=True)
+    out.sort(key=lambda t: (t["solid"], t["wins"] / t["days"], t["gain"]), reverse=True)
     print(f"Trends: {len(out)} items checked, {sum(t['solid'] for t in out)} with a steady daily pattern")
-    print("Example:", [t for t in out if "Netol" in t["name"]] or out[:1])
+    print("Example:", [t for t in out if "Netol" in t["name"] and "Embrace" in t["name"]] + out[:4])
     return out
 
 

@@ -21,7 +21,7 @@
     <p class="text-sm text-amber-300">⚠ Check all prices in game before you buy, sell or skip.</p>
     <div class="flex flex-wrap items-center gap-3 pt-2 text-sm">
       <button id="refresh" class="rounded-lg bg-amber-400 px-4 py-2 font-semibold text-zinc-950">⟳ Refresh prices</button>
-      <a class="underline text-zinc-400" target="_blank" rel="noopener" href="https://github.com/arveltheswift/Ritual-Tracker/actions/workflows/update.yml">Force a new fetch (GitHub)</a>
+      <a class="underline text-zinc-400" target="_blank" rel="noopener" href="https://github.com/arveltheswift/Ritual-Tracker/actions/workflows/prices.yml">Force a new fetch (GitHub)</a>
       <span id="refreshNote" class="text-zinc-400" role="status"></span>
     </div>
   </header>
@@ -268,13 +268,19 @@ const UNIT = { div: "Divine", ex: "Exalted", chaos: "Chaos" };
 // "20 for 1 Divine" reads better than "0.05 Divine each".
 const rate = (price, cur) => price < 1 ? `${fmt(1 / price)} for 1 ${UNIT[cur]}` : `${fmt(price)} ${UNIT[cur]} each`;
 
+// Profit in Exalted for a batch that sells for about 1 Divine.
+function batchProfit(f, w) {
+  const qty = Math.max(1, Math.round(w.div / (f.sellPrice * w[f.sell])));
+  return qty * (f.sellPrice * w[f.sell] - f.buyPrice * w[f.buy]);
+}
+
 function renderFlips() {
   const flips = live()?.flips;
   $("note").textContent = flips
-    ? "Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
+    ? "Biggest profit first. Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
     : "No exchange data yet. The calculator still works.";
   const q = $("search").value.toLowerCase();
-  $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).map(f => {
+  $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).sort((a, b) => batchProfit(b, flips.worth) - batchProfit(a, flips.worth)).map(f => {
     const w = flips.worth;
     const qty = Math.max(1, Math.round(w.div / (f.sellPrice * w[f.sell])));  // about 1 Divine of sales
     const cost = qty * f.buyPrice, gain = qty * f.sellPrice;

@@ -96,10 +96,12 @@ def find_flips(league):
         buy, sell = min(in_ex, key=in_ex.get), max(in_ex, key=in_ex.get)
         profit = (in_ex[sell] / in_ex[buy] - 1) * 100
         if 3 <= profit <= 100:  # bigger gaps are almost always odd trades
-            flips.append({"name": name, "buy": buy, "sell": sell, "buyPrice": usable[buy][0],
+            # profit in Exalted for a batch that sells for about 1 Divine (what the app shows)
+            qty = max(1, round(worth["div"] / in_ex[sell]))
+            flips.append({"gain": round(qty * (in_ex[sell] - in_ex[buy]), 1), "name": name, "buy": buy, "sell": sell, "buyPrice": usable[buy][0],
                           "sellPrice": usable[sell][0], "profit": round(profit, 1),
                           "volume": min(usable[buy][1], usable[sell][1])})
-    flips.sort(key=lambda f: f["profit"], reverse=True)
+    flips.sort(key=lambda f: f["gain"], reverse=True)
     print(f"Flips: {len(markets)} markets, {len(price)} items priced, {len(flips)} flips found")
     return {"hour": hour, "worth": worth, "list": flips[:30]}
 

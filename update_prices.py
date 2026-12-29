@@ -139,7 +139,7 @@ def hour_prices(markets, names):
             worth[hub] = paid / got
     except KeyError:
         return {}
-    out = {}
+    out = {"Divine Orb": [worth["div"], 1]}  # the yardstick for trends
     for name, by_hub in totals.items():
         if name not in HUBS:
             units = sum(t[1] for t in by_hub.values())
@@ -157,7 +157,7 @@ def collect_history(league):
         hours = {}
     newest = (int(time.time()) // 3600 - 1) * 3600
     wanted = [newest - i * 3600 for i in range(168)]
-    hours = {k: v for k, v in hours.items() if int(k) >= wanted[-1]}
+    hours = {k: v for k, v in hours.items() if int(k) >= wanted[-1] and "Divine Orb" in v}
     names, added, started = None, 0, time.time()
     for hour in wanted:
         if str(hour) in hours or time.time() - started > 240:
@@ -179,10 +179,13 @@ def collect_history(league):
 
 def find_trends(hours):
     """Looks for a time of day when an item is usually cheap, and one when it is usually dear."""
+    # Prices are measured in Divine, so Exalted losing or gaining value does not look like a pattern
     series = {}
     for hour, items in hours.items():
         for name, (price, units) in items.items():
-            series.setdefault(name, {})[int(hour)] = (price, units)
+            if name != "Divine Orb":
+                series.setdefault(name, {})[int(hour)] = (price / items["Divine Orb"][0], units)
+    divine = hours[max(hours, key=int)]["Divine Orb"][0] if hours else 0  # Exalted per Divine now
     out = []
     for name, points in series.items():
         traded = sum(units for _, units in points.values())
@@ -229,11 +232,11 @@ def find_trends(hours):
                 later = (day if dear > cheap else day + 1, dear)
                 if day > last_day - 3 and block == cheap and later in blocks:
                     tested.append(blocks[later] / price - 1)
-        value = traded * 24 / len(points) * now  # Exalted traded per day
+        value = traded * 24 / len(points) * now * divine  # Exalted traded per day
         solid = (len(results) >= 6 and wins >= len(results) - 1 and 5 <= gain <= 60
                  and len(tested) >= 2 and median(tested) > 0.02 and value >= 10000)
-        out.append({"name": name, "buyHour": buy * 3, "sellHour": sell * 3, "buy": round(now * typical[buy], 2),
-                    "sell": round(now * typical[sell], 2), "last": points[max(points)][0], "gain": round(gain, 1),
+        out.append({"name": name, "buyHour": buy * 3, "sellHour": sell * 3, "buy": round(now * typical[buy] * divine, 2),
+                    "sell": round(now * typical[sell] * divine, 2), "last": round(points[max(points)][0] * divine, 2), "gain": round(gain, 1),
                     "wins": wins, "days": len(results), "daily": round(traded * 24 / len(points)), "solid": solid})
     out.sort(key=lambda t: (t["solid"], t["gain"]), reverse=True)
     print(f"Trends: {len(out)} items checked, {sum(t['solid'] for t in out)} with a steady daily pattern")

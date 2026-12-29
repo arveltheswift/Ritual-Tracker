@@ -26,17 +26,19 @@
     </div>
   </header>
 
+  <nav class="grid grid-cols-3 gap-2" id="views" aria-label="Sections"></nav>
+
   <section class="grid grid-cols-2 md:grid-cols-4 gap-2" id="cards"></section>
 
   <section class="rounded-xl border border-zinc-800 bg-zinc-900 p-4 space-y-3">
-    <div class="flex flex-wrap items-center gap-3">
+    <div id="minRow" class="flex flex-wrap items-center gap-3">
       <label for="min" class="font-semibold">Minimum (Chaos)</label>
       <input id="min" type="number" min="0" step="0.5" class="w-24 rounded border border-zinc-700 px-2 py-1">
       <input id="slider" type="range" min="0" max="100" step="0.5" class="flex-1 accent-amber-400" aria-label="Minimum in Chaos">
     </div>
     <div class="flex flex-wrap items-center gap-3 text-sm">
-      <input id="search" type="search" placeholder="Search all items..." class="rounded border border-zinc-700 px-2 py-1">
-      <label><input id="only" type="checkbox"> Only show DEFER / BUY</label>
+      <input id="search" type="search" placeholder="Search this section..." class="rounded border border-zinc-700 px-2 py-1">
+      <label id="onlyRow"><input id="only" type="checkbox"> Only above minimum</label>
       <button id="reset" class="underline text-zinc-400">Reset my edits</button>
     </div>
   </section>
@@ -55,6 +57,7 @@
     <p id="result" class="font-bold"></p>
   </section>
   <ul id="rows" class="space-y-2"></ul>
+  <button id="more" class="hidden w-full rounded-lg bg-zinc-800 py-2 text-sm">Show more</button>
   <p class="text-xs text-zinc-500">Tap a Div value to type your own. "?" means no price was found, so check the trade site. Unique prices depend heavily on the rolls. A deferred favour still costs Tribute, so check you can afford it.</p>
 </main>
 
@@ -120,7 +123,13 @@ const EXTRA = {
  "Expedition": [["Uhtred's Saga",160,"e"],["Olroth's Saga",86,"e"],["Medved's Saga",64,"e"],["Vorana's Saga",21,"e"]],
  "Delirium": [], "Breach": []
 };
-const ACTIVITIES = ["Ritual", "Abyss", "Expedition", "Delirium", "Breach", "Market", "Currency", "Flip", "Favorites"];
+const VIEWS = ["Flips", "Drops", "Market"];
+const ACTIVITIES = ["Ritual", "Abyss", "Expedition", "Delirium", "Breach"];
+// Market filter chips: label -> poe.ninja category.
+const MARKET = { "All": "", "★ Favorites": "fav", "Currency": "Currency", "Ritual": "Ritual", "Abyss": "Abyss", "Expedition": "Expedition", "Delirium": "Delirium",
+  "Breach": "Breach", "Fragments": "Fragments", "Essences": "Essences", "Runes": "Runes", "Soul Cores": "SoulCores", "Idols": "Idols",
+  "Uncut Gems": "UncutGems", "Lineage Gems": "LineageSupportGems", "Verisium": "Verisium", "Forgemarks": "Forgemarks", "Uniques": "Uniques" };
+const SECTION_KIND = { "Omens": "Ritual", "Boss Keys & Fragments": "Fragments", "Rite Currency": "Currency", "Chase & Boss Uniques": "Uniques" };
 const ABYSS_OMENS = EXTRA.Abyss.map(x => x[0]);
 
 // What the little info button says.
@@ -167,8 +176,8 @@ const $ = id => document.getElementById(id);
 const KEY = "ritualTracker.v1";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const state = { activity: "Ritual", open: new Set(), favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
+const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ view: state.view, favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
 
 const live = () => window.LIVE_PRICES;
 const rates = () => ({
@@ -197,34 +206,42 @@ function render() {
   ].map(([a, b]) => `<div class="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><div class="text-xs text-zinc-400">${a}</div><div class="text-xl font-bold">${b}</div></div>`).join("");
 
   const button = (attr, value, on) => `<button data-${attr}="${value}" class="rounded-lg px-3 py-2 text-sm ${on ? "bg-amber-400 text-zinc-950 font-semibold" : "bg-zinc-800"}">${value}</button>`;
-  $("activities").innerHTML = ACTIVITIES.map(t => button("activity", t, t === state.activity)).join("");
-  $("tabs").innerHTML = state.activity === "Ritual" && !$("search").value ? Object.keys(DATA).map(t => button("tab", t, t === state.tab)).join("") : "";
-
   const q = $("search").value.toLowerCase();
-  $("calc").classList.toggle("hidden", state.activity !== "Flip" || !!q);
+  const view = state.view, market = view === "Market", flips = view === "Flips";
+  $("views").innerHTML = VIEWS.map(t => button("view", t, t === view)).join("");
+  $("activities").innerHTML = view === "Drops" ? ACTIVITIES.map(t => button("activity", t, t === state.activity)).join("")
+    : market ? Object.keys(MARKET).map(t => button("market", t, t === state.market)).join("") : "";
+  $("tabs").innerHTML = view === "Drops" && state.activity === "Ritual" && !q ? Object.keys(DATA).map(t => button("tab", t, t === state.tab)).join("") : "";
+  for (const id of ["cards", "minRow", "onlyRow", "reset"]) $(id).classList.toggle("hidden", flips);
+  $("calc").classList.toggle("hidden", !flips);
+  $("more").classList.add("hidden");
   calculate();
-  if (state.activity === "Flip" && !q) return renderFlips();
+  if (flips) return renderFlips();
+
   let list = entries().map(x => ({ ...x, ex: priceInEx([x.name, "", x.amount, x.unit]) }))
     .filter(x => x.name.toLowerCase().includes(q))
     .filter(x => !$("only").checked || (x.ex != null && x.ex >= cut - 1e-9))
     .sort((a, b) => (b.ex ?? -1) - (a.ex ?? -1));
-  if (state.activity === "Market" && !q) list = list.filter(x => x.ex != null).slice(0, 30);
-
-  $("note").textContent = q ? "Searching every activity." : state.activity === "Market"
-    ? "30 most expensive tracked items. " + (live()?.cats ? "" : "Snapshot only: fresh prices add many more items.")
-    : state.activity === "Favorites" && !state.favs.size ? "Tap ☆ on any item to pin it here." : "";
+  const total = list.length;
+  if (market) {
+    list = list.slice(0, state.limit);
+    $("more").classList.toggle("hidden", total <= state.limit);
+  }
+  $("note").textContent = market
+    ? total + " items, most expensive first." + (live()?.cats ? "" : " Snapshot only: fresh prices add many more.") + (state.market === "★ Favorites" && !state.favs.size ? " Tap ☆ on any item to pin it here." : "")
+    : q ? "Searching every activity." : "";
 
   $("rows").innerHTML = list.map(({ name, source, info, ex }, i) => {
     const buy = ex != null && ex >= cut - 1e-9;
     const stamp = state.prices[name] != null ? "your edit" : live()?.items?.[name] != null ? when(live().ts) : "snapshot";
-    const word = state.activity === "Ritual" && !q ? "DEFER / BUY" : "VALUABLE";
+    const word = view === "Drops" && state.activity === "Ritual" && !q ? "DEFER / BUY" : "VALUABLE";
     const badge = ex == null ? ["CHECK", "bg-sky-900 text-sky-200"] : buy ? [word, "bg-emerald-500 text-emerald-950"] : ["SKIP", "bg-zinc-800 text-zinc-500"];
     const div = ex == null ? "?" : (ex / r.div).toFixed(ex / r.div < 0.1 ? 3 : 2);
     const move = live()?.change?.[name];
     const trend = move == null || state.prices[name] != null ? "" : `<span class="${move >= 0 ? "text-emerald-400" : "text-red-400"}"> ${move >= 0 ? "▲" : "▼"} ${Math.abs(move)}% (7d)</span>`;
     return `<li class="rounded-xl border p-3 ${buy ? "border-emerald-700 bg-emerald-950/40" : "border-zinc-800 bg-zinc-900"}">
       <div class="flex items-start justify-between gap-2">
-        <div><div class="font-semibold">${state.activity === "Market" && !q ? (i + 1) + ". " : ""}${esc(name)}${state.prices[name] != null ? " ✎" : ""}</div><div class="text-xs text-zinc-400">${esc(source)}${trend} <span class="text-zinc-500">· ⏱ ${stamp}</span></div></div>
+        <div><div class="font-semibold">${market ? (i + 1) + ". " : ""}${esc(name)}${state.prices[name] != null ? " ✎" : ""}</div><div class="text-xs text-zinc-400">${esc(source)}${trend} <span class="text-zinc-500">· ⏱ ${stamp}</span></div></div>
         <div class="flex items-center gap-2">
           <span class="whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold ${badge[1]}">${badge[0]}</span>
           <button data-fav="${esc(name)}" aria-label="Favorite" aria-pressed="${state.favs.has(name)}" class="h-8 w-8 text-lg ${state.favs.has(name) ? "text-amber-400" : "text-zinc-500"}">${state.favs.has(name) ? "★" : "☆"}</button>
@@ -237,7 +254,7 @@ function render() {
         <div>${ex == null ? "?" : fmt(ex / r.chaos)} Chaos</div>
         <div>${ex == null ? "?" : fmt(ex)} Ex</div>
       </div></li>`;
-  }).join("") || `<li class="p-4 text-center text-zinc-500">${live()?.cats || EXTRA[state.activity]?.length !== 0 ? "Nothing matches." : "No prices yet. These appear after a successful price fetch."}</li>`;
+  }).join("") || `<li class="p-4 text-center text-zinc-500">Nothing here yet. Try another filter or refresh prices.</li>`;
 }
 
 // "6:46 PM" in your phone's own time zone.
@@ -256,7 +273,8 @@ function renderFlips() {
   $("note").textContent = flips
     ? "Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
     : "No exchange data yet. The calculator still works.";
-  $("rows").innerHTML = (flips?.list || []).map(f => {
+  const q = $("search").value.toLowerCase();
+  $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).map(f => {
     const w = flips.worth;
     const qty = Math.max(1, Math.round(w.div / (f.sellPrice * w[f.sell])));  // about 1 Divine of sales
     const cost = qty * f.buyPrice, gain = qty * f.sellPrice;
@@ -297,18 +315,21 @@ function entries() {
   };
   for (const [section, items] of Object.entries(DATA)) for (const [n, src, amount, unit] of items) add(n, section, src, amount, unit);
   for (const [section, items] of Object.entries(EXTRA)) for (const [n, amount, unit] of items) add(n, section, section, amount, unit);
-  const fetched = live()?.cats || {}, thin = new Set(live()?.thin || []);
+  const fetched = live()?.cats || {};
   for (const [n, kind] of Object.entries(fetched)) {
     const section = ABYSS_OMENS.includes(n) ? "Abyss" : kind;
-    if (thin.has(n)) continue;
     add(n, section, section, null, "e");
   }
-  const list = [...all.values()];
-  if ($("search").value) return list;
-  if (state.activity === "Favorites") return list.filter(x => state.favs.has(x.name));
-  if (state.activity === "Market") return list.filter(x => !thin.has(x.name));
+  const list = [...all.values()], searching = $("search").value;
+  if (state.view === "Market") {
+    const want = MARKET[state.market];
+    if (want === "fav") return list.filter(x => state.favs.has(x.name));
+    return list.filter(x => !want || (ABYSS_OMENS.includes(x.name) ? "Abyss" : fetched[x.name] || SECTION_KIND[x.section] || x.section) === want);
+  }
+  const drop = x => DATA[x.section] || ACTIVITIES.includes(x.section);
+  if (searching) return list.filter(drop);
   if (state.activity === "Ritual") return list.filter(x => DATA[state.tab].some(d => d[0] === x.name));
-  return list.filter(x => x.section === state.activity || (state.activity === "Currency" && x.section === "Rite Currency"));
+  return list.filter(x => x.section === state.activity);
 }
 
 function syncInputs() {
@@ -321,10 +342,15 @@ for (const id of ["min", "slider"]) $(id).addEventListener("input", e => {
   $(id === "min" ? "slider" : "min").value = v;
   save(); render();
 });
-$("search").addEventListener("input", render);
+$("search").addEventListener("input", () => { state.limit = 50; render(); });
+$("more").addEventListener("click", () => { state.limit += 50; render(); });
+$("views").addEventListener("click", e => { if (e.target.dataset.view) { state.view = e.target.dataset.view; state.limit = 50; $("search").value = ""; save(); render(); } });
 $("only").addEventListener("change", render);
 $("tabs").addEventListener("click", e => { if (e.target.dataset.tab) { state.tab = e.target.dataset.tab; render(); } });
-$("activities").addEventListener("click", e => { if (e.target.dataset.activity) { state.activity = e.target.dataset.activity; render(); } });
+$("activities").addEventListener("click", e => {
+  if (e.target.dataset.activity) { state.activity = e.target.dataset.activity; render(); }
+  if (e.target.dataset.market) { state.market = e.target.dataset.market; state.limit = 50; render(); }
+});
 $("rows").addEventListener("click", e => {
   const fav = e.target.dataset.fav;
   if (fav) { state.favs.has(fav) ? state.favs.delete(fav) : state.favs.add(fav); save(); render(); return; }

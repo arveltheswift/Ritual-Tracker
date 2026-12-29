@@ -14,8 +14,10 @@ from pathlib import Path
 BASE = "https://poe.ninja/poe2/api/economy"
 # poe.ninja asks for a descriptive name with a contact. Put your email here if you like.
 USER_AGENT = "PoE2RitualTracker/1.0 (personal use)"
-EXCHANGE = ["Currency", "Ritual", "Fragments", "Abyss", "Expedition", "Delirium", "Breach"]
-UNIQUES = ["UniqueAccessories", "UniqueArmours", "UniqueWeapons", "UniqueJewels"]
+EXCHANGE = ["Currency", "Ritual", "Fragments", "Abyss", "Expedition", "Delirium", "Breach",
+            "UncutGems", "LineageSupportGems", "Essences", "SoulCores", "Idols", "Runes", "Verisium", "Forgemarks"]
+UNIQUES = ["UniqueAccessories", "UniqueArmours", "UniqueWeapons", "UniqueJewels",
+           "UniqueFlasks", "UniqueCharms", "UniqueSanctumRelics", "UniqueTablets", "PrecursorTablets"]
 
 
 def get(path, **params):

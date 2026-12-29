@@ -179,6 +179,15 @@ def collect_history(league):
 
 def find_trends(hours):
     """Looks for a time of day when an item is usually cheap, and one when it is usually dear."""
+    # temporary: could the Mirror work as the yardstick?
+    for yard in ("Mirror of Kalandra", "Divine Orb"):
+        pts = {int(h): v[yard] for h, v in hours.items() if yard in v}
+        in_div = {h: p / hours[str(h)]["Divine Orb"][0] for h, (p, u) in pts.items()}
+        steps = [abs(in_div[h] / in_div[h - 3600] - 1) * 100 for h in in_div if h - 3600 in in_div]
+        if yard != "Divine Orb" and steps:
+            print("YARD", yard, "hours traded", len(pts), "of", len(hours), "| per hour (median)", median(u for p, u in pts.values()),
+                  "| Div price low/median/high", round(min(in_div.values())), round(median(in_div.values())), round(max(in_div.values())),
+                  "| typical hour-to-hour jump %", round(median(steps), 1), "| biggest", round(max(steps)))
     # Prices are measured in Divine, so Exalted losing or gaining value does not look like a pattern
     series = {}
     for hour, items in hours.items():

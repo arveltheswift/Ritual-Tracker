@@ -47,6 +47,16 @@
   <nav class="flex flex-wrap gap-2" id="tabs" aria-label="Ritual sections"></nav>
   <p id="note" class="text-sm text-zinc-400"></p>
 
+  <details id="help" class="hidden rounded-xl border border-zinc-800 bg-zinc-900 p-4 text-sm">
+    <summary class="cursor-pointer font-semibold">ⓘ What do the percentages mean?</summary>
+    <div class="mt-3 space-y-3 text-zinc-300">
+      <p><b class="text-emerald-400">Big green %</b><br>Your profit if both trades happen at that hour's <b>average</b> rate. Example: +10% means you put in 100 Exalted and end with 110.</p>
+      <p><b>Cautious %</b><br>Your profit if both trades go worse: halfway between the average and the worst rate of that hour. <span class="text-red-400">Red means you could lose.</span> It is not a guaranteed worst case.</p>
+      <p><b>Stock label</b><br>Compares your batch with the lowest stock listed that hour.<br><span class="text-emerald-400">Deep</span>: at least 10 times your batch.<br><span class="text-amber-300">Medium</span>: at least 3 times.<br><span class="text-red-400">Thin</span>: less than 3 times, so your order may not fill.</p>
+      <p class="text-zinc-500">Gold fees are not included. Always check the rate in game first.</p>
+    </div>
+  </details>
+
   <section id="calc" class="hidden rounded-xl border border-zinc-800 bg-zinc-900 p-4 space-y-2 text-sm">
     <h2 class="font-semibold">Flip calculator</h2>
     <div class="flex flex-wrap items-center gap-2">Buy <input id="buyQty" type="number" min="0" class="w-20 rounded border border-zinc-700 px-2 py-1" placeholder="20"> items for
@@ -220,6 +230,7 @@ function render() {
   $("tabs").innerHTML = view === "Drops" && state.activity === "Ritual" && !q ? Object.keys(DATA).map(t => button("tab", t, t === state.tab)).join("") : "";
   for (const id of ["cards", "minRow", "onlyRow", "reset"]) $(id).classList.toggle("hidden", flips);
   $("calc").classList.toggle("hidden", !flips);
+  $("help").classList.toggle("hidden", !flips);
   $("budgetRow").classList.toggle("hidden", !flips);
   $("more").classList.add("hidden");
   calculate();
@@ -307,7 +318,7 @@ function icon(name) {
 function renderFlips() {
   const flips = live()?.flips;
   $("note").textContent = flips
-    ? "Biggest profit first. Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold. Cautious = both trades land halfway to that hour's worst rate. Stock = lowest listed that hour: Deep covers your batch 10x or more, Medium 3x, Thin less."
+    ? "Biggest profit first. Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
     : "No exchange data yet. The calculator still works.";
   const q = $("search").value.toLowerCase();
   $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).filter(f => batchSize(f, flips.worth) >= 1).sort((a, b) => batchProfit(b, flips.worth) - batchProfit(a, flips.worth)).map(f => {

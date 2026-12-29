@@ -45,6 +45,16 @@
 
   <nav class="flex flex-wrap gap-2" id="activities" aria-label="Activity"></nav>
   <nav class="flex flex-wrap gap-2" id="tabs" aria-label="Ritual sections"></nav>
+  <details id="keyBox" class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-sm">
+    <summary id="keyTitle" class="cursor-pointer">⚡ Set up instant refresh</summary>
+    <div class="mt-2 space-y-2">
+      <p class="text-zinc-400">Lets the refresh button fetch brand new prices. Make a GitHub key for <b>only</b> the Ritual-Tracker repo with <b>Actions: Read and write</b>, then paste it here. It stays on this phone. Never share it or screenshot it.</p>
+      <a class="underline text-amber-400" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">Make a key on GitHub</a>
+      <input id="key" type="password" autocomplete="off" placeholder="github_pat_..." aria-label="GitHub key" class="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-2">
+      <div class="flex gap-2"><button id="keySave" class="rounded bg-amber-400 px-3 py-2 font-semibold text-zinc-950">Save key</button><button id="keyRemove" class="rounded bg-zinc-800 px-3 py-2">Remove key</button></div>
+    </div>
+  </details>
+
   <p id="note" class="text-sm text-zinc-400"></p>
 
   <label id="sortRow" class="hidden flex items-center gap-2 text-sm">Sort by
@@ -542,14 +552,51 @@ function loadPrices(done) {
   document.body.appendChild(el);
 }
 setInterval(loadPrices, 300000);
-$("refresh").addEventListener("click", () => {
-  const before = live()?.ts;
+// The GitHub key lives only in this browser's storage, never in the app's files.
+const KEY_STORE = "ritualTracker.githubKey";
+const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ""; } catch (e) { return ""; } };
+function showKeyState() {
+  $("keyTitle").textContent = getKey() ? "⚡ Instant refresh is on" : "⚡ Set up instant refresh";
+  $("keyRemove").classList.toggle("hidden", !getKey());
+}
+$("keySave").addEventListener("click", () => {
+  const key = $("key").value.trim();
+  if (!key) return;
+  try { localStorage.setItem(KEY_STORE, key); } catch (e) { $("refreshNote").textContent = "This browser can't save the key."; return; }
+  $("key").value = ""; $("keyBox").open = false; showKeyState();
+  $("refreshNote").textContent = "Key saved. Tap refresh.";
+});
+$("keyRemove").addEventListener("click", () => { try { localStorage.removeItem(KEY_STORE); } catch (e) {} showKeyState(); });
+showKeyState();
+
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+const load = () => new Promise(loadPrices);
+$("refresh").addEventListener("click", async () => {
+  const before = live()?.ts, say = text => $("refreshNote").textContent = text;
   $("refresh").disabled = true;
-  $("refreshNote").textContent = "Checking...";
-  loadPrices(ok => {
+  try {
+    if (!getKey()) {
+      say("Checking...");
+      const ok = await load();
+      return say(!ok ? "Couldn't load. Check your internet." : live()?.ts !== before ? "Updated." : "Already the newest prices.");
+    }
+    say("Starting a new price run...");
+    const reply = await fetch("https://api.github.com/repos/arveltheswift/Ritual-Tracker/actions/workflows/prices.yml/dispatches", {
+      method: "POST", headers: { Authorization: "Bearer " + getKey(), Accept: "application/vnd.github+json" }, body: JSON.stringify({ ref: "main" })
+    });
+    if (!reply.ok) return say([401, 403, 404].includes(reply.status) ? "GitHub refused the key. Check it or make a new one." : "GitHub error " + reply.status + ". Try again soon.");
+    for (let waited = 10; waited <= 240; waited += 10) {
+      say(`Fetching new prices... ${waited - 10}s (usually 1–2 minutes)`);
+      await sleep(10000);
+      await load();
+      if (live()?.ts !== before) return say("Updated with new prices.");
+    }
+    say("Still running. Tap again in a few minutes.");
+  } catch (e) {
+    say("Couldn't reach GitHub. Check your internet.");
+  } finally {
     $("refresh").disabled = false;
-    $("refreshNote").textContent = !ok ? "Couldn't load. Check your internet." : live()?.ts !== before ? "Updated." : "Already the newest prices.";
-  });
+  }
 });
 
 $("safe").checked = state.safe;

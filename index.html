@@ -57,6 +57,19 @@
       <option value="traded">Most traded</option>
     </select></label>
 
+  <label id="safeRow" class="hidden flex items-center gap-2 text-sm"><input id="safe" type="checkbox" class="h-5 w-5"> Safe flips only (no Thin stock, no red cautious %)</label>
+
+  <details id="window" class="hidden rounded-xl border border-amber-700 bg-zinc-900 p-4 text-sm">
+    <summary class="cursor-pointer font-semibold">🎁 Ritual window helper</summary>
+    <div class="mt-3 space-y-2">
+      <p class="text-zinc-400">Type what Ritual is offering you and tap each match. Best value goes on top.</p>
+      <input id="winSearch" type="search" autocomplete="off" placeholder="Item name, e.g. omen" aria-label="Item offered" class="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-2">
+      <div id="winMatches" class="flex flex-wrap gap-2"></div>
+      <ol id="winList" class="space-y-1"></ol>
+      <button id="winClear" class="hidden rounded bg-zinc-800 px-3 py-2">Clear for next Ritual</button>
+    </div>
+  </details>
+
   <details id="help" class="hidden rounded-xl border border-zinc-800 bg-zinc-900 p-4 text-sm">
     <summary class="cursor-pointer font-semibold">ⓘ What do the percentages mean?</summary>
     <div class="mt-3 space-y-3 text-zinc-300">
@@ -202,8 +215,8 @@ const $ = id => document.getElementById(id);
 const KEY = "ritualTracker.v1";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), charts: new Set(), budget: saved.budget || "", budgetCur: saved.budgetCur || "div", sort: saved.sort || "profit", favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ budget: state.budget, budgetCur: state.budgetCur, sort: state.sort, view: state.view, favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
+const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), charts: new Set(), budget: saved.budget || "", budgetCur: saved.budgetCur || "div", sort: saved.sort || "profit", safe: !!saved.safe, picked: [], favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ budget: state.budget, budgetCur: state.budgetCur, sort: state.sort, safe: state.safe, view: state.view, favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
 
 const live = () => window.LIVE_PRICES;
 const rates = () => ({
@@ -242,6 +255,9 @@ function render() {
   $("calc").classList.toggle("hidden", !flips);
   $("help").classList.toggle("hidden", !flips);
   $("sortRow").classList.toggle("hidden", !flips);
+  $("safeRow").classList.toggle("hidden", !flips);
+  $("window").classList.toggle("hidden", !(view === "Drops" && state.activity === "Ritual"));
+  renderWindow();
   $("budgetRow").classList.toggle("hidden", !flips);
   $("more").classList.add("hidden");
   calculate();
@@ -286,6 +302,40 @@ function render() {
       </div></li>`;
   }).join("") || `<li class="p-4 text-center text-zinc-500">Nothing here yet. Try another filter or refresh prices.</li>`;
 }
+
+// Ritual window helper: the items on offer, most valuable first.
+function prices() {
+  const all = new Map();
+  for (const items of Object.values(DATA)) for (const [n, , amount, unit] of items) all.set(n, priceInEx([n, "", amount, unit]));
+  for (const n of Object.keys(live()?.items || {})) all.set(n, priceInEx([n]));
+  return all;
+}
+function renderWindow() {
+  const all = prices(), r = rates(), cut = state.min * r.chaos;
+  const q = $("winSearch").value.trim().toLowerCase();
+  const matches = q.length < 2 ? [] : [...all.keys()].filter(n => n.toLowerCase().includes(q) && !state.picked.includes(n))
+    .sort((a, b) => (all.get(b) ?? 0) - (all.get(a) ?? 0)).slice(0, 8);
+  $("winMatches").innerHTML = matches.map(n => `<button data-pick="${esc(n)}" class="rounded-lg bg-zinc-800 px-3 py-2">+ ${esc(n)}</button>`).join("")
+    || (q.length >= 2 ? `<span class="text-zinc-500">No priced item matches.</span>` : "");
+  const ranked = [...state.picked].sort((a, b) => (all.get(b) ?? -1) - (all.get(a) ?? -1));
+  $("winList").innerHTML = ranked.map((n, i) => {
+    const ex = all.get(n), good = ex != null && ex >= cut - 1e-9;
+    const [word, color] = !good ? ["SKIP", "bg-zinc-800 text-zinc-500"] : i === 0 ? ["TAKE FIRST", "bg-emerald-500 text-emerald-950"] : ["WORTH IT", "bg-emerald-900 text-emerald-200"];
+    return `<li class="flex items-center gap-2 rounded-lg border border-zinc-800 p-2">${icon(n)}<div class="min-w-0 flex-1"><div class="font-semibold">${esc(n)}</div><div class="text-xs text-zinc-400">${ex == null ? "No price" : `${(ex / r.div).toFixed(2)} Div · ${fmt(ex)} Ex`}</div></div>
+      <span class="whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold ${color}">${word}</span>
+      <button data-drop="${esc(n)}" aria-label="Remove" class="h-8 w-8">✕</button></li>`;
+  }).join("");
+  $("winClear").classList.toggle("hidden", !state.picked.length);
+}
+$("winSearch").addEventListener("input", renderWindow);
+$("window").addEventListener("click", e => {
+  const { pick, drop } = e.target.dataset;
+  if (pick) { state.picked.push(pick); $("winSearch").value = ""; }
+  else if (drop) state.picked = state.picked.filter(n => n !== drop);
+  else if (e.target.id === "winClear") state.picked = [];
+  else return;
+  renderWindow();
+});
 
 // "6:46 PM" in your phone's own time zone.
 function when(ts, full) {
@@ -343,7 +393,7 @@ function renderFlips() {
     ? "Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
     : "No exchange data yet. The calculator still works.";
   const q = $("search").value.toLowerCase();
-  $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).filter(f => batchSize(f, flips.worth) >= 1).sort((a, b) => { const by = SORTS[state.sort] || batchProfit; return by(b, flips.worth) - by(a, flips.worth); }).map(f => {
+  $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).filter(f => batchSize(f, flips.worth) >= 1).filter(f => !state.safe || (f.cautious > 0 && cover(f, batchSize(f, flips.worth)) >= 3)).sort((a, b) => { const by = SORTS[state.sort] || batchProfit; return by(b, flips.worth) - by(a, flips.worth); }).map(f => {
     const w = flips.worth;
     const qty = batchSize(f, w);
     const cost = qty * f.buyPrice, gain = qty * f.sellPrice;
@@ -355,7 +405,7 @@ function renderFlips() {
       <div class="text-sm">2. Sell all ${qty.toLocaleString("en-US")} for <b>${money(gain, f.sell, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.sellPrice, f.sell)}</div></div>
       <div class="text-sm font-semibold text-emerald-400">Profit: ${money(profit / w.div, "div", w)}</div>
       <div class="text-xs text-zinc-500">${f.volume.toLocaleString("en-US")} traded that hour · ⏱ fetched ${when(live().ts)}</div></li>`;
-  }).slice(0, 30).join("") || `<li class="p-4 text-center text-zinc-500">No flips to show for this budget or search.</li>`;
+  }).slice(0, 30).join("") || `<li class="p-4 text-center text-zinc-500">${state.safe ? "No safe flips right now. Untick the box to see the riskier ones." : "No flips to show for this budget or search."}</li>`;
 }
 
 // How much stock backs a flip, and what it makes if the rates are worse than average.
@@ -465,6 +515,8 @@ $("refresh").addEventListener("click", () => {
   });
 });
 
+$("safe").checked = state.safe;
+$("safe").addEventListener("change", () => { state.safe = $("safe").checked; save(); render(); });
 $("sort").value = state.sort || "profit";
 $("sort").addEventListener("input", () => { state.sort = $("sort").value; save(); render(); });
 $("budget").value = state.budget; $("budgetCur").value = state.budgetCur;

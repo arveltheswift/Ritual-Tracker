@@ -47,6 +47,16 @@
   <nav class="flex flex-wrap gap-2" id="tabs" aria-label="Ritual sections"></nav>
   <p id="note" class="text-sm text-zinc-400"></p>
 
+  <label id="sortRow" class="hidden flex items-center gap-2 text-sm">Sort by
+    <select id="sort" class="flex-1 rounded bg-zinc-800 p-2">
+      <option value="profit">Most profit (your batch)</option>
+      <option value="percent">Highest %</option>
+      <option value="cautious">Highest cautious %</option>
+      <option value="stock">Deepest stock</option>
+      <option value="each">Most profit per item</option>
+      <option value="traded">Most traded</option>
+    </select></label>
+
   <details id="help" class="hidden rounded-xl border border-zinc-800 bg-zinc-900 p-4 text-sm">
     <summary class="cursor-pointer font-semibold">ⓘ What do the percentages mean?</summary>
     <div class="mt-3 space-y-3 text-zinc-300">
@@ -192,8 +202,8 @@ const $ = id => document.getElementById(id);
 const KEY = "ritualTracker.v1";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), charts: new Set(), budget: saved.budget || "", budgetCur: saved.budgetCur || "div", favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ budget: state.budget, budgetCur: state.budgetCur, view: state.view, favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
+const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), charts: new Set(), budget: saved.budget || "", budgetCur: saved.budgetCur || "div", sort: saved.sort || "profit", favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ budget: state.budget, budgetCur: state.budgetCur, sort: state.sort, view: state.view, favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
 
 const live = () => window.LIVE_PRICES;
 const rates = () => ({
@@ -231,6 +241,7 @@ function render() {
   for (const id of ["cards", "minRow", "onlyRow", "reset"]) $(id).classList.toggle("hidden", flips);
   $("calc").classList.toggle("hidden", !flips);
   $("help").classList.toggle("hidden", !flips);
+  $("sortRow").classList.toggle("hidden", !flips);
   $("budgetRow").classList.toggle("hidden", !flips);
   $("more").classList.add("hidden");
   calculate();
@@ -315,13 +326,24 @@ function icon(name) {
   return url ? `<img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="width:32px;height:32px;object-fit:contain;flex:none">` : "";
 }
 
+// How many times over your batch is in stock.
+const cover = (f, qty) => Math.min(f.buyStock / qty, f.sellStock / (qty * f.sellPrice)) || 0;
+const SORTS = {
+  profit: batchProfit,
+  percent: f => f.profit,
+  cautious: f => f.cautious ?? -Infinity,
+  stock: (f, w) => cover(f, batchSize(f, w)),
+  each: (f, w) => f.sellPrice * w[f.sell] - f.buyPrice * w[f.buy],
+  traded: f => f.volume,
+};
+
 function renderFlips() {
   const flips = live()?.flips;
   $("note").textContent = flips
-    ? "Biggest profit first. Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
+    ? "Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
     : "No exchange data yet. The calculator still works.";
   const q = $("search").value.toLowerCase();
-  $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).filter(f => batchSize(f, flips.worth) >= 1).sort((a, b) => batchProfit(b, flips.worth) - batchProfit(a, flips.worth)).map(f => {
+  $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).filter(f => batchSize(f, flips.worth) >= 1).sort((a, b) => { const by = SORTS[state.sort] || batchProfit; return by(b, flips.worth) - by(a, flips.worth); }).map(f => {
     const w = flips.worth;
     const qty = batchSize(f, w);
     const cost = qty * f.buyPrice, gain = qty * f.sellPrice;
@@ -339,8 +361,8 @@ function renderFlips() {
 // How much stock backs a flip, and what it makes if the rates are worse than average.
 function safety(f, qty) {
   if (f.cautious === undefined) return "";
-  const cover = Math.min(f.buyStock / qty, f.sellStock / (qty * f.sellPrice)); // how many times over your batch is in stock
-  const [label, color] = cover >= 10 ? ["Deep", "text-emerald-400 border-emerald-700"] : cover >= 3 ? ["Medium", "text-amber-300 border-amber-700"] : ["Thin", "text-red-400 border-red-800"];
+  const times = cover(f, qty);
+  const [label, color] = times >= 10 ? ["Deep", "text-emerald-400 border-emerald-700"] : times >= 3 ? ["Medium", "text-amber-300 border-amber-700"] : ["Thin", "text-red-400 border-red-800"];
   return `<div class="flex justify-between gap-2 text-xs"><span class="rounded border px-2 ${color}">${label} stock</span><span class="${f.cautious > 0 ? "text-zinc-300" : "text-red-400"}">Cautious: ${f.cautious > 0 ? "+" : ""}${f.cautious}%</span></div>`;
 }
 
@@ -443,6 +465,8 @@ $("refresh").addEventListener("click", () => {
   });
 });
 
+$("sort").value = state.sort || "profit";
+$("sort").addEventListener("input", () => { state.sort = $("sort").value; save(); render(); });
 $("budget").value = state.budget; $("budgetCur").value = state.budgetCur;
 for (const id of ["budget", "budgetCur"]) $(id).addEventListener("input", () => { state.budget = $("budget").value; state.budgetCur = $("budgetCur").value; save(); render(); });
 

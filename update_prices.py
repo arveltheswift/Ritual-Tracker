@@ -177,24 +177,17 @@ def collect_history(league):
     return hours
 
 
-def find_trends(hours):
+def find_trends(hours, yard="Divine Orb"):
     """Looks for a time of day when an item is usually cheap, and one when it is usually dear."""
-    # temporary: could the Mirror work as the yardstick?
-    for yard in ("Mirror of Kalandra", "Divine Orb"):
-        pts = {int(h): v[yard] for h, v in hours.items() if yard in v}
-        in_div = {h: p / hours[str(h)]["Divine Orb"][0] for h, (p, u) in pts.items()}
-        steps = [abs(in_div[h] / in_div[h - 3600] - 1) * 100 for h in in_div if h - 3600 in in_div]
-        if yard != "Divine Orb" and steps:
-            print("YARD", yard, "hours traded", len(pts), "of", len(hours), "| per hour (median)", median(u for p, u in pts.values()),
-                  "| Div price low/median/high", round(min(in_div.values())), round(median(in_div.values())), round(max(in_div.values())),
-                  "| typical hour-to-hour jump %", round(median(steps), 1), "| biggest", round(max(steps)))
-    # Prices are measured in Divine, so Exalted losing or gaining value does not look like a pattern
+    # Prices are measured in the yardstick (Divine or Mirror), so Exalted losing or gaining value does not look like a pattern
     series = {}
     for hour, items in hours.items():
         for name, (price, units) in items.items():
-            if name != "Divine Orb":
-                series.setdefault(name, {})[int(hour)] = (price / items["Divine Orb"][0], units)
-    divine = hours[max(hours, key=int)]["Divine Orb"][0] if hours else 0  # Exalted per Divine now
+            if name not in ("Divine Orb", yard) and yard in items:
+                series.setdefault(name, {})[int(hour)] = (price / items[yard][0], units)
+    priced = [h for h in hours if yard in hours[h]]
+    unit = hours[max(priced, key=int)][yard][0] if priced else 0  # Exalted per yardstick now
+    divine = hours[max(hours, key=int)]["Divine Orb"][0] if hours else 0
     out = []
     for name, points in series.items():
         traded = sum(units for _, units in points.values())
@@ -241,11 +234,11 @@ def find_trends(hours):
                 later = (day if dear > cheap else day + 1, dear)
                 if day > last_day - 3 and block == cheap and later in blocks:
                     tested.append(blocks[later] / price - 1)
-        value = traded * 24 / len(points) * now * divine  # Exalted traded per day
+        value = traded * 24 / len(points) * now * unit  # Exalted traded per day
         solid = (len(results) >= 6 and wins >= len(results) - 1 and 5 <= gain <= 60
                  and len(tested) >= 2 and median(tested) > 0.02 and value >= 100 * divine)  # only busy items: 100 Divine a day or more
-        out.append({"name": name, "buyHour": buy * 3, "sellHour": sell * 3, "buy": round(now * typical[buy] * divine, 2),
-                    "sell": round(now * typical[sell] * divine, 2), "last": round(points[max(points)][0] * divine, 2), "gain": round(gain, 1),
+        out.append({"name": name, "buyHour": buy * 3, "sellHour": sell * 3, "buy": round(now * typical[buy] * unit, 2),
+                    "sell": round(now * typical[sell] * unit, 2), "last": round(points[max(points)][0] * unit, 2), "gain": round(gain, 1),
                     "wins": wins, "days": len(results), "daily": round(traded * 24 / len(points)), "solid": solid})
     out.sort(key=lambda t: (t["solid"], t["wins"] / t["days"], t["gain"]), reverse=True)
     print(f"Trends: {len(out)} items checked, {sum(t['solid'] for t in out)} with a steady daily pattern")
@@ -321,12 +314,18 @@ def update():
         flips = None
 
     try:
-        trends = find_trends(collect_history(league))
+        hours = collect_history(league)
+        trends = find_trends(hours)
+        in_mirrors = find_trends(hours, "Mirror of Kalandra")
+        mirror = [v["Mirror of Kalandra"][0] / v["Divine Orb"][0] for k, v in sorted(hours.items(), key=lambda h: int(h[0]))
+                  if "Mirror of Kalandra" in v]  # Divine per Mirror, oldest first
+        mirror = {"now": round(mirror[-1]), "low": round(min(mirror)), "high": round(max(mirror)), "start": round(mirror[0])}
+        print("Mirror:", mirror)
     except Exception as error:
         print("Skipped trends:", repr(error))
-        trends = None
+        trends = in_mirrors = mirror = None
 
-    result = {"ts": int(time.time()), "trends": trends, "flips": flips, "updated": datetime.now().strftime("%d %b %Y %H:%M"), "league": league,
+    result = {"ts": int(time.time()), "trends": trends, "mirrorTrends": in_mirrors, "mirror": mirror, "flips": flips, "updated": datetime.now().strftime("%d %b %Y %H:%M"), "league": league,
               "exPerDiv": round(ex_div, 2), "exPerChaos": round(ex_chaos, 2), "items": items, "cats": cats, "change": change, "thin": thin, "icons": icons, "history": history}
     out = Path(__file__).with_name("prices.js")
     out.write_text("window.LIVE_PRICES = " + json.dumps(result) + ";", encoding="utf-8")

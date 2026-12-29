@@ -71,20 +71,24 @@ def find_flips(league):
             hour -= back * 3600
             break
 
-    for market in markets:  # temporary: show what one item's raw data looks like
-        ids = market.get("market_pair") or market["market_id"].split("|")
-        if any(names.get(i) in ("Omen of Amelioration", "Breachstone") for i in ids):
-            print("SAMPLE", json.dumps({k: ({names.get(i, i): v for i, v in val.items()} if isinstance(val, dict) else [names.get(i, i) for i in val] if isinstance(val, list) else None) for k, val in market.items()}))
-
-    # price[item][hub] = (average hub currency paid per item, number of items traded)
+    # price[item][hub] = (average hub currency paid per item, number of items traded,
+    #                     [lowest, highest] rate that hour, lowest item stock, lowest hub stock)
     price = {}
     for market in markets:
         pair = market.get("market_pair") or market["market_id"].split("|")
         traded = market.get("volume_traded", {})
+        stock = market.get("lowest_stock", {})
         for item, hub in (pair, pair[::-1]):
             hub_name, item_name = names.get(hub), names.get(item)
             if hub_name in HUBS and item_name and traded.get(item) and traded.get(hub):
-                price.setdefault(item_name, {})[HUBS[hub_name]] = (traded[hub] / traded[item], traded[item])
+                average = traded[hub] / traded[item]
+                rates = [average]
+                for key in ("lowest_ratio", "highest_ratio"):
+                    ratio = market.get(key, {})
+                    if ratio.get(item) and ratio.get(hub):
+                        rates.append(ratio[hub] / ratio[item])
+                price.setdefault(item_name, {})[HUBS[hub_name]] = (
+                    average, traded[item], [min(rates), max(rates)], stock.get(item, 0), stock.get(hub, 0))
 
     # What each hub currency is worth in Exalted, from the same hour
     worth = {"ex": 1, "div": price["Divine Orb"]["ex"][0], "chaos": price["Chaos Orb"]["ex"][0]}
@@ -103,7 +107,11 @@ def find_flips(league):
         if 3 <= profit <= 100:  # bigger gaps are almost always odd trades
             # profit in Exalted for a batch that sells for about 1 Divine (what the app shows)
             qty = max(1, round(worth["div"] / in_ex[sell]))
-            flips.append({"gain": round(qty * (in_ex[sell] - in_ex[buy]), 1), "name": name, "buy": buy, "sell": sell, "buyPrice": usable[buy][0],
+            # cautious: both trades land halfway between the average and the worst rate
+            paid = (usable[buy][0] + usable[buy][2][1]) / 2 * worth[buy]
+            got = (usable[sell][0] + usable[sell][2][0]) / 2 * worth[sell]
+            flips.append({"cautious": round((got / paid - 1) * 100, 1),
+                          "buyStock": usable[buy][3], "sellStock": usable[sell][4], "gain": round(qty * (in_ex[sell] - in_ex[buy]), 1), "name": name, "buy": buy, "sell": sell, "buyPrice": usable[buy][0],
                           "sellPrice": usable[sell][0], "profit": round(profit, 1),
                           "volume": min(usable[buy][1], usable[sell][1])})
     flips.sort(key=lambda f: f["gain"], reverse=True)

@@ -307,7 +307,7 @@ function icon(name) {
 function renderFlips() {
   const flips = live()?.flips;
   $("note").textContent = flips
-    ? "Biggest profit first. Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
+    ? "Biggest profit first. Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold. Cautious = both trades land halfway to that hour's worst rate. Stock = lowest listed that hour: Deep covers your batch 10x or more, Medium 3x, Thin less."
     : "No exchange data yet. The calculator still works.";
   const q = $("search").value.toLowerCase();
   $("rows").innerHTML = (flips?.list || []).filter(f => f.name.toLowerCase().includes(q)).filter(f => batchSize(f, flips.worth) >= 1).sort((a, b) => batchProfit(b, flips.worth) - batchProfit(a, flips.worth)).map(f => {
@@ -317,11 +317,20 @@ function renderFlips() {
     const profit = gain * w[f.sell] - cost * w[f.buy];
     return `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-1">
       <div class="flex justify-between gap-2"><span class="flex items-center gap-2">${icon(f.name)}<b>${esc(f.name)}</b></span><span class="font-bold text-emerald-400">+${f.profit}%</span></div>
+      ${safety(f, qty)}
       <div class="text-sm">1. Buy <b>${qty.toLocaleString("en-US")}</b> for <b>${money(cost, f.buy, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.buyPrice, f.buy)}</div></div>
       <div class="text-sm">2. Sell all ${qty.toLocaleString("en-US")} for <b>${money(gain, f.sell, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.sellPrice, f.sell)}</div></div>
       <div class="text-sm font-semibold text-emerald-400">Profit: ${money(profit / w.div, "div", w)}</div>
       <div class="text-xs text-zinc-500">${f.volume.toLocaleString("en-US")} traded that hour · ⏱ fetched ${when(live().ts)}</div></li>`;
   }).slice(0, 30).join("") || `<li class="p-4 text-center text-zinc-500">No flips to show for this budget or search.</li>`;
+}
+
+// How much stock backs a flip, and what it makes if the rates are worse than average.
+function safety(f, qty) {
+  if (f.cautious === undefined) return "";
+  const cover = Math.min(f.buyStock / qty, f.sellStock / (qty * f.sellPrice)); // how many times over your batch is in stock
+  const [label, color] = cover >= 10 ? ["Deep", "text-emerald-400 border-emerald-700"] : cover >= 3 ? ["Medium", "text-amber-300 border-amber-700"] : ["Thin", "text-red-400 border-red-800"];
+  return `<div class="flex justify-between gap-2 text-xs"><span class="rounded border px-2 ${color}">${label} stock</span><span class="${f.cautious > 0 ? "text-zinc-300" : "text-red-400"}">Cautious: ${f.cautious > 0 ? "+" : ""}${f.cautious}%</span></div>`;
 }
 
 // "1.00 Div (368 Ex)", with the Exalted value smaller.

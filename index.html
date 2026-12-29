@@ -24,6 +24,15 @@
       <a class="underline text-zinc-400" target="_blank" rel="noopener" href="https://github.com/arveltheswift/Ritual-Tracker/actions/workflows/prices.yml">Force a new fetch (GitHub)</a>
       <span id="refreshNote" class="text-zinc-400" role="status"></span>
     </div>
+  <details id="keyBox" class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-sm">
+    <summary id="keyTitle" class="cursor-pointer">⚡ Set up instant refresh</summary>
+    <div class="mt-2 space-y-2">
+      <p class="text-zinc-400">Lets the refresh button fetch brand new prices. Make a GitHub key for <b>only</b> the Ritual-Tracker repo with <b>Actions: Read and write</b>, then paste it here. It stays on this phone. Never share it or screenshot it.</p>
+      <a class="underline text-amber-400" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">Make a key on GitHub</a>
+      <input id="key" type="password" autocomplete="off" placeholder="github_pat_..." aria-label="GitHub key" class="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-2">
+      <div class="flex gap-2"><button id="keySave" class="rounded bg-amber-400 px-3 py-2 font-semibold text-zinc-950">Save key</button><button id="keyRemove" class="rounded bg-zinc-800 px-3 py-2">Remove key</button></div>
+    </div>
+  </details>
   </header>
 
   <nav class="grid grid-cols-3 gap-2" id="views" aria-label="Sections"></nav>
@@ -45,16 +54,6 @@
 
   <nav class="flex flex-wrap gap-2" id="activities" aria-label="Activity"></nav>
   <nav class="flex flex-wrap gap-2" id="tabs" aria-label="Ritual sections"></nav>
-  <details id="keyBox" class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-sm">
-    <summary id="keyTitle" class="cursor-pointer">⚡ Set up instant refresh</summary>
-    <div class="mt-2 space-y-2">
-      <p class="text-zinc-400">Lets the refresh button fetch brand new prices. Make a GitHub key for <b>only</b> the Ritual-Tracker repo with <b>Actions: Read and write</b>, then paste it here. It stays on this phone. Never share it or screenshot it.</p>
-      <a class="underline text-amber-400" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">Make a key on GitHub</a>
-      <input id="key" type="password" autocomplete="off" placeholder="github_pat_..." aria-label="GitHub key" class="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-2">
-      <div class="flex gap-2"><button id="keySave" class="rounded bg-amber-400 px-3 py-2 font-semibold text-zinc-950">Save key</button><button id="keyRemove" class="rounded bg-zinc-800 px-3 py-2">Remove key</button></div>
-    </div>
-  </details>
-
   <p id="note" class="text-sm text-zinc-400"></p>
 
   <label id="sortRow" class="hidden flex items-center gap-2 text-sm">Sort by

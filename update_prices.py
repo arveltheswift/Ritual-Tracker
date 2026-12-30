@@ -64,6 +64,31 @@ def download(url):
         return json.load(response)
 
 
+def add_speed(flips, markets, hour, league, names):
+    """How fast each side of a flip trades: the average of the last 6 hours, and what is already listed."""
+    ids = {name: key for key, name in names.items() if name in HUBS or name in {f["name"] for f in flips}}
+    orbs = {short: ids[name] for name, short in HUBS.items()}
+    past = [markets]
+    for back in range(1, 6):
+        try:
+            past.append([m for m in download(FEED + str(hour - back * 3600))["markets"] if m["league"] == league])
+        except Exception as error:
+            print("Skipped an hour for trade speed:", repr(error))
+    by_pair = []
+    for one_hour in past:
+        by_pair.append({frozenset(m.get("market_pair") or m["market_id"].split("|")): m for m in one_hour})
+    for flip in flips:
+        item = ids[flip["name"]]
+        # buying: you hand over currency. selling: you hand over items.
+        for side, hub, give in (("buy", orbs[flip["buy"]], orbs[flip["buy"]]), ("sell", orbs[flip["sell"]], item)):
+            pair = frozenset((item, hub))
+            volumes = [h.get(pair, {}).get("volume_traded", {}).get(give, 0) for h in by_pair]
+            flip[side + "PerHour"] = round(sum(volumes) / len(volumes), 2)
+            flip[side + "Queue"] = by_pair[0].get(pair, {}).get("lowest_stock", {}).get(give, 0)
+            flip[side + "Hours"] = sum(v > 0 for v in volumes)
+        flip["hoursChecked"] = len(by_pair)
+
+
 def find_flips(league):
     """Looks for items that trade for more in one currency than another."""
     names = {key: item["name"] for key, item in download(NAMES).items()}
@@ -119,6 +144,9 @@ def find_flips(league):
                           "volume": min(usable[buy][1], usable[sell][1])})
     flips.sort(key=lambda f: f["gain"], reverse=True)
     print(f"Flips: {len(markets)} markets, {len(price)} items priced, {len(flips)} flips found")
+    add_speed(flips[:150], markets, hour, league, names)
+    for flip in flips[:5]:
+        print("SPEED", {k: flip[k] for k in ("name", "buyPerHour", "buyQueue", "sellPerHour", "sellQueue", "sellHours")})
     return {"hour": hour, "worth": worth, "list": flips[:150]}
 
 

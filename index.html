@@ -61,6 +61,8 @@
       <option value="profit">Most profit (your batch)</option>
       <option value="percent">Highest %</option>
       <option value="cautious">Highest cautious %</option>
+      <option value="fast">Fastest to fill</option>
+      <option value="hourly">Most profit per hour of waiting</option>
       <option value="stock">Deepest stock</option>
       <option value="each">Most profit per item</option>
       <option value="traded">Most traded</option>
@@ -90,6 +92,7 @@
     <div class="mt-3 space-y-3 text-zinc-300">
       <p><b class="text-emerald-400">Big green %</b><br>Your profit if both trades happen at that hour's <b>average</b> rate. Example: +10% means you put in 100 Exalted and end with 110.</p>
       <p><b>Cautious %</b><br>Your profit if both trades go worse: halfway between the average and the worst rate of that hour. <span class="text-red-400">Red means you could lose.</span> It is not a guaranteed worst case.</p>
+      <p><b>⏳ Wait</b><br>An estimate for buying and then selling your batch, from how much traded over the last 6 hours. "Wait in line" assumes everything already listed fills before you. The game does not publish real sale times, so treat it as a rough guide, and a lower price usually sells faster.</p>
       <p><b>Stock label</b><br>Compares your batch with the lowest stock listed that hour.<br><span class="text-emerald-400">Deep</span>: at least 10 times your batch.<br><span class="text-amber-300">Medium</span>: at least 3 times.<br><span class="text-red-400">Thin</span>: less than 3 times, so your order may not fill.</p>
       <p class="text-zinc-500">Gold fees are not included. Always check the rate in game first.</p>
     </div>
@@ -424,7 +427,24 @@ function icon(name) {
 
 // How many times over your batch is in stock.
 const cover = (f, qty) => Math.min(f.buyStock / qty, f.sellStock / (qty * f.sellPrice)) || 0;
+// Estimated hours to fill both orders. "first": nobody ahead of you. "queued": behind everything listed.
+function wait(f, qty) {
+  if (!(f.buyPerHour > 0 && f.sellPerHour > 0)) return null;
+  const cost = qty * f.buyPrice;
+  return { first: cost / f.buyPerHour + qty / f.sellPerHour,
+    queued: (f.buyQueue + cost) / f.buyPerHour + (f.sellQueue + qty) / f.sellPerHour };
+}
+const span = h => h < 1 / 60 ? "under 1 min" : h < 1 ? Math.round(h * 60) + " min" : h < 48 ? h.toFixed(1) + " hours" : "2+ days";
+function speed(f, qty) {
+  if (f.buyPerHour === undefined) return "";
+  const t = wait(f, qty);
+  if (!t) return `<div class="text-xs text-red-400">Barely trading: wait time unknown.</div>`;
+  const color = t.queued <= 0.5 ? "text-emerald-400" : t.queued <= 2 ? "text-amber-300" : "text-red-400";
+  return `<div class="text-sm ${color}">⏳ Wait in line: <b>${t.queued < 1 / 60 ? "" : "about "}${span(t.queued)}</b><div class="text-xs text-zinc-500">${span(t.first)} if your orders go first · sold in ${f.sellHours} of last ${f.hoursChecked} hours</div></div>`;
+}
 const SORTS = {
+  fast: (f, w) => -(wait(f, batchSize(f, w))?.queued ?? Infinity),
+  hourly: (f, w) => { const t = wait(f, batchSize(f, w)); return t ? batchProfit(f, w) / Math.max(t.queued, 1 / 12) : -Infinity; },
   profit: batchProfit,
   percent: f => f.profit,
   cautious: f => f.cautious ?? -Infinity,
@@ -447,6 +467,7 @@ function renderFlips() {
     return `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-1">
       <div class="flex justify-between gap-2"><span class="flex items-center gap-2">${icon(f.name)}<b>${esc(f.name)}</b></span><span class="font-bold text-emerald-400">+${f.profit}%</span></div>
       ${safety(f, qty)}
+      ${speed(f, qty)}
       <div class="text-sm">1. Buy <b>${qty.toLocaleString("en-US")}</b> for <b>${money(cost, f.buy, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.buyPrice, f.buy)}</div></div>
       <div class="text-sm">2. Sell all ${qty.toLocaleString("en-US")} for <b>${money(gain, f.sell, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.sellPrice, f.sell)}</div></div>
       <div class="text-sm font-semibold text-emerald-400">Profit: ${money(profit / w.div, "div", w)}</div>

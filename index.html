@@ -113,6 +113,12 @@
       <select id="budgetCur" aria-label="Budget currency" class="rounded bg-zinc-800 p-1"><option value="div">Divine</option><option value="ex">Exalted</option><option value="chaos">Chaos</option></select></div>
     <p class="pt-1 text-xs text-zinc-500">Leave empty to see batches of about 1 Divine. With a budget, a batch is also capped at 10% of what traded that hour.</p>
   </div>
+  <details id="logBox" class="hidden rounded-xl border border-zinc-800 bg-zinc-900 p-4 text-sm">
+    <summary id="logTitle" class="cursor-pointer font-semibold">📒 My trade log</summary>
+    <div id="log" class="mt-3 space-y-2"></div>
+  </details>
+  <section id="best" class="hidden space-y-2"></section>
+
   <ul id="rows" class="space-y-2"></ul>
   <button id="more" class="hidden w-full rounded-lg bg-zinc-800 py-2 text-sm">Show more</button>
   <p class="text-xs text-zinc-500">Tap a Div value to type your own. "?" means no price was found, so check the trade site. Unique prices depend heavily on the rolls. A deferred favour still costs Tribute, so check you can afford it.</p>
@@ -233,7 +239,7 @@ const $ = id => document.getElementById(id);
 const KEY = "ritualTracker.v1";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), charts: new Set(), budget: saved.budget || "", budgetCur: saved.budgetCur || "div", sort: saved.sort || "profit", yard: saved.yard || "div", safe: !!saved.safe, picked: [], favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
+const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), charts: new Set(), budget: saved.budget || "", budgetCur: saved.budgetCur || "div", sort: saved.sort || "profit", yard: saved.yard || "div", safe: !!saved.safe, picked: [], more: new Set(), favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ budget: state.budget, budgetCur: state.budgetCur, sort: state.sort, yard: state.yard, safe: state.safe, view: state.view, favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
 
 const live = () => window.LIVE_PRICES;
@@ -273,6 +279,9 @@ function render() {
   $("calc").classList.toggle("hidden", !flips);
   $("help").classList.toggle("hidden", !flips);
   $("sortRow").classList.toggle("hidden", !flips);
+  $("logBox").classList.toggle("hidden", !flips);
+  $("best").classList.toggle("hidden", !flips || !!q);
+  renderLog();
   $("yardRow").classList.toggle("hidden", !trends);
   $("safeRow").classList.toggle("hidden", !flips);
   $("window").classList.toggle("hidden", !(view === "Drops" && state.activity === "Ritual"));
@@ -440,7 +449,7 @@ function speed(f, qty) {
   const t = wait(f, qty);
   if (!t) return `<div class="text-xs text-red-400">Barely trading: wait time unknown.</div>`;
   const color = t.queued <= 0.5 ? "text-emerald-400" : t.queued <= 2 ? "text-amber-300" : "text-red-400";
-  return `<div class="text-sm ${color}">⏳ Wait in line: <b>${t.queued < 1 / 60 ? "" : "about "}${span(t.queued)}</b><div class="text-xs text-zinc-500">${span(t.first)} if your orders go first · sold in ${f.sellHours} of last ${f.hoursChecked} hours</div></div>`;
+  return `<div class="text-sm ${color}">⏳ Wait in line: <b>${t.queued < 1 / 60 ? "" : "about "}${span(t.queued)}</b></div>`;
 }
 const SORTS = {
   fast: (f, w) => -(wait(f, batchSize(f, w))?.queued ?? Infinity),
@@ -453,8 +462,80 @@ const SORTS = {
   traded: f => f.volume,
 };
 
+// The three flips that pass every check, best profit per hour of waiting first.
+function renderBest(flips) {
+  if (!flips) return $("best").innerHTML = "";
+  const w = flips.worth;
+  const top = flips.list.map(f => ({ f, qty: batchSize(f, w) })).filter(({ f, qty }) => qty >= 1 && f.cautious > 0 && cover(f, qty) >= 3 && wait(f, qty)?.queued <= 2)
+    .sort((a, b) => SORTS.hourly(b.f, w) - SORTS.hourly(a.f, w)).slice(0, 3);
+  $("best").innerHTML = `<h2 class="font-semibold">🏆 Best right now</h2>` + (top.map(({ f, qty }, i) => `<div class="rounded-xl border border-emerald-700 bg-emerald-950/40 p-3 text-sm">
+      <div class="flex items-center gap-2">${icon(f.name)}<b>${i + 1}. ${esc(f.name)}</b></div>
+      <div>Buy ${qty.toLocaleString("en-US")} for ${money(qty * f.buyPrice, f.buy, w)}</div>
+      <div>Sell for ${money(qty * f.sellPrice, f.sell, w)}</div>
+      <div class="font-semibold text-emerald-400">Profit: ${money(batchProfit(f, w) / w.div, "div", w)} · wait about ${span(wait(f, qty).queued)}</div>
+      <button data-did="${esc(f.name)}" class="mt-1 rounded-lg bg-zinc-800 px-3 py-2">✅ I'm doing this flip</button></div>`).join("")
+    || `<p class="text-sm text-zinc-500">No flip passes every check right now (not Thin, cautious % above zero, wait of 2 hours or less).</p>`);
+}
+
+// Trade log, saved on this phone only.
+const LOG_KEY = "ritualTracker.log";
+let trades = [];
+try { trades = JSON.parse(localStorage.getItem(LOG_KEY)) || []; } catch (e) {}
+const saveTrades = () => { try { localStorage.setItem(LOG_KEY, JSON.stringify(trades)); } catch (e) {} };
+const SHORT = { div: "Div", ex: "Ex", chaos: "Chaos" };
+const made = t => (t.done.got * t.worthSell - t.done.spent * t.worthBuy) / t.worthDiv; // in Divine
+function renderLog() {
+  const done = trades.filter(t => t.done), total = done.reduce((sum, t) => sum + made(t), 0);
+  const expected = done.reduce((sum, t) => sum + t.expected, 0);
+  $("logTitle").textContent = `📒 My trade log (${trades.length - done.length} open, ${done.length} done)`;
+  $("log").innerHTML = (done.length ? `<p><b>Total: ${total.toFixed(2)} Div</b> · the app expected ${expected.toFixed(2)} Div</p>` : "")
+    + (trades.map(t => `<div class="rounded-lg border border-zinc-800 p-2">
+      <div class="flex justify-between gap-2"><b>${t.qty.toLocaleString("en-US")} × ${esc(t.name)}</b><button data-remove="${t.id}" aria-label="Delete" class="px-2">✕</button></div>
+      ${t.done ? `<div class="${made(t) >= 0 ? "text-emerald-400" : "text-red-400"}">Made ${made(t).toFixed(2)} Div (expected ${t.expected.toFixed(2)})</div><div class="text-zinc-500">Took ${span(t.done.minutes / 60)}${t.wait == null ? "" : ` (estimate ${span(t.wait)})`}</div>`
+        : `<div class="text-zinc-400">Plan: pay ${fmt(t.cost)} ${SHORT[t.buy]}, get ${fmt(t.get)} ${SHORT[t.sell]}. Started ${when(Math.floor(t.id / 1000), true)}</div><button data-finish="${t.id}" class="mt-1 rounded-lg bg-amber-400 px-3 py-2 font-semibold text-zinc-950">Record result</button>`}
+    </div>`).join("") || `<p class="text-zinc-500">Tap "I'm doing this flip" on any flip, then record what you really got.</p>`);
+}
+function startTrade(name) {
+  const flips = live().flips, f = flips.list.find(x => x.name === name), w = flips.worth, qty = batchSize(f, w);
+  trades.unshift({ id: Date.now(), name, qty, buy: f.buy, sell: f.sell, cost: qty * f.buyPrice, get: qty * f.sellPrice,
+    worthBuy: w[f.buy], worthSell: w[f.sell], worthDiv: w.div, expected: batchProfit(f, w) / w.div, wait: wait(f, qty)?.queued ?? null });
+  saveTrades(); renderLog(); $("refreshNote").textContent = "";
+}
+// Asks for a number, offering a starting value. Returns null if cancelled or not a number.
+function ask(question, start) {
+  const answer = prompt(question, start);
+  const v = answer === null ? NaN : parseFloat(answer.replace(",", "."));
+  return v >= 0 ? v : null;
+}
+for (const id of ["rows", "best"]) $(id).addEventListener("click", e => {
+  const name = e.target.dataset.did;
+  if (!name) return;
+  startTrade(name);
+  e.target.textContent = "Added to trade log ✓";
+});
+$("rows").addEventListener("toggle", e => {
+  const name = e.target.dataset.more;
+  if (name) e.target.open ? state.more.add(name) : state.more.delete(name);
+}, true);
+$("log").addEventListener("click", e => {
+  const { finish, remove } = e.target.dataset;
+  if (remove && confirm("Delete this trade from your log?")) trades = trades.filter(t => t.id != remove);
+  else if (finish) {
+    const t = trades.find(x => x.id == finish);
+    const spent = ask(`How much ${SHORT[t.buy]} did you really pay?`, +t.cost.toFixed(2));
+    if (spent === null) return;
+    const got = ask(`How much ${SHORT[t.sell]} did you really get?`, +t.get.toFixed(2));
+    if (got === null) return;
+    const minutes = ask("How many minutes did it take in total?", Math.round((Date.now() - t.id) / 60000));
+    if (minutes === null) return;
+    t.done = { spent, got, minutes };
+  } else return;
+  saveTrades(); renderLog();
+});
+
 function renderFlips() {
   const flips = live()?.flips;
+  renderBest(flips);
   $("note").textContent = flips
     ? "Average trades between " + when(flips.hour, true) + " and " + when(flips.hour + 3600) + ". Gaps can close fast, orders may not fill, and each trade costs gold."
     : "No exchange data yet. The calculator still works.";
@@ -464,14 +545,19 @@ function renderFlips() {
     const qty = batchSize(f, w);
     const cost = qty * f.buyPrice, gain = qty * f.sellPrice;
     const profit = gain * w[f.sell] - cost * w[f.buy];
+    const t = wait(f, qty);
     return `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-1">
       <div class="flex justify-between gap-2"><span class="flex items-center gap-2">${icon(f.name)}<b>${esc(f.name)}</b></span><span class="font-bold text-emerald-400">+${f.profit}%</span></div>
       ${safety(f, qty)}
       ${speed(f, qty)}
-      <div class="text-sm">1. Buy <b>${qty.toLocaleString("en-US")}</b> for <b>${money(cost, f.buy, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.buyPrice, f.buy)}</div></div>
-      <div class="text-sm">2. Sell all ${qty.toLocaleString("en-US")} for <b>${money(gain, f.sell, w)}</b> total<div class="text-xs text-zinc-500">Rate: ${rate(f.sellPrice, f.sell)}</div></div>
+      <div class="text-sm">1. Buy <b>${qty.toLocaleString("en-US")}</b> for <b>${money(cost, f.buy, w)}</b></div>
+      <div class="text-sm">2. Sell for <b>${money(gain, f.sell, w)}</b></div>
       <div class="text-sm font-semibold text-emerald-400">Profit: ${money(profit / w.div, "div", w)}</div>
-      <div class="text-xs text-zinc-500">${f.volume.toLocaleString("en-US")} traded that hour · ⏱ fetched ${when(live().ts)}</div></li>`;
+      <details data-more="${esc(f.name)}" ${state.more.has(f.name) ? "open" : ""} class="text-xs text-zinc-500"><summary class="cursor-pointer underline">Details</summary>
+        <div>Buy rate: ${rate(f.buyPrice, f.buy)}</div><div>Sell rate: ${rate(f.sellPrice, f.sell)}</div>
+        ${t ? `<div>${span(t.first)} if your orders go first · sold in ${f.sellHours} of last ${f.hoursChecked} hours</div>` : ""}
+        <div>${f.volume.toLocaleString("en-US")} traded that hour · ⏱ fetched ${when(live().ts)}</div></details>
+      <button data-did="${esc(f.name)}" class="rounded-lg bg-zinc-800 px-3 py-2 text-sm">✅ I'm doing this flip</button></li>`;
   }).slice(0, 30).join("") || `<li class="p-4 text-center text-zinc-500">${state.safe ? "No safe flips right now. Untick the box to see the riskier ones." : "No flips to show for this budget or search."}</li>`;
 }
 

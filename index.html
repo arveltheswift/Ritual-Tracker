@@ -94,7 +94,7 @@
       <p><b class="text-emerald-400">Big green %</b><br>Your profit if both trades happen at that hour's <b>average</b> rate. Example: +10% means you put in 100 Exalted and end with 110.</p>
       <p><b>Cautious %</b><br>Your profit if both trades go worse: halfway between the average and the worst rate of that hour. <span class="text-red-400">Red means you could lose.</span> It is not a guaranteed worst case.</p>
       <p><b>⏳ Wait</b><br>An estimate for buying and then selling your batch, from how much traded over the last 6 hours. "Wait in line" assumes everything already listed fills before you. The game does not publish real sale times, so treat it as a rough guide, and a lower price usually sells faster.</p>
-      <p><b>🪙 Gold</b><br>What the exchange charges to place both orders, counted on what you receive. It comes from community lists, so check the fee in game. Cancelling an order loses that gold.</p>
+      <p><b>🪙 Entire trade gold cost</b><br>Gold for every order added up, counted on what you receive. It assumes you start with the currency chosen next to your budget (Divine unless you change it); if that is not what the flip buys with, swapping into it is included. It comes from community lists, so check the fee in game. Cancelling an order loses that gold.</p>
       <p><b>Stock label</b><br>Compares your batch with the lowest stock listed that hour.<br><span class="text-emerald-400">Deep</span>: at least 10 times your batch.<br><span class="text-amber-300">Medium</span>: at least 3 times.<br><span class="text-red-400">Thin</span>: less than 3 times, so your order may not fill.</p>
       <p class="text-zinc-500">Profit does not subtract gold. Always check the rate in game first.</p>
     </div>
@@ -582,12 +582,22 @@ const GOLD_LIST = {
 const plain = name => name.toLowerCase().replace(/\blevel\b|[^a-z0-9]/g, "");
 const GOLD = new Map(Object.entries(GOLD_LIST).flatMap(([gold, names]) => names.split(",").map(n => [plain(n), +gold])));
 const goldEach = name => GOLD.get(plain(name)) ?? (live()?.cats?.[name] === "LineageSupportGems" ? 1000 : null);
-// Total gold for a flip: on the items you get, then on the currency you get for them.
-function goldCost(f, qty) {
+// Gold for the entire trade, step by step. You start with the currency picked next to "budget" (Divine unless changed).
+const ORB = { div: "Divine Orb", ex: "Exalted Orb", chaos: "Chaos Orb" };
+function goldSteps(f, qty) {
   const item = goldEach(f.name);
-  return item == null ? null : Math.round(qty * item + Math.ceil(qty * f.sellPrice - 1e-9) * goldEach({ div: "Divine Orb", ex: "Exalted Orb", chaos: "Chaos Orb" }[f.sell]));
+  if (item == null) return null;
+  const fee = (amount, cur) => Math.ceil(amount - 1e-9) * goldEach(ORB[cur]);
+  const steps = [["buy the item", qty * item], ["sell for " + UNIT[f.sell], fee(qty * f.sellPrice, f.sell)]];
+  if (state.budgetCur !== f.buy) steps.unshift([`swap ${UNIT[state.budgetCur]} into ${UNIT[f.buy]}`, fee(qty * f.buyPrice, f.buy)]);
+  return steps;
 }
-const goldText = (f, qty) => { const g = goldCost(f, qty); return `<div class="text-sm text-yellow-300">🪙 Gold: ${g == null ? "unknown for this item" : "about " + g.toLocaleString("en-US")}</div>`; };
+const goldCost = (f, qty) => goldSteps(f, qty)?.reduce((sum, [, gold]) => sum + gold, 0) ?? null;
+function goldText(f, qty) {
+  const steps = goldSteps(f, qty), n = g => g.toLocaleString("en-US");
+  if (!steps) return `<div class="text-sm text-yellow-300">🪙 Entire trade gold cost: unknown for this item</div>`;
+  return `<div class="text-sm text-yellow-300">🪙 Entire trade gold cost: <b>about ${n(goldCost(f, qty))}</b><div class="text-xs text-zinc-500">${steps.map(([label, gold], i) => `${i + 1}. ${label}: ${n(gold)}`).join("<br>")}</div></div>`;
+}
 
 function renderFlips() {
   const flips = live()?.flips;

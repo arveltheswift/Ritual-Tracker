@@ -339,6 +339,19 @@ function block(hour) {
   const at = h => new Date(Date.UTC(2026, 0, 15, h)).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(":00", "");
   return at(hour) + "–" + at(hour + 3);
 }
+// Countdown for a 3 hour window that starts at this UTC hour every day.
+function countdown(hour) {
+  const day = 86400000, into = ((Date.now() - hour * 3600000) % day + day) % day; // time since it last opened
+  const open = into < 3 * 3600000, mins = Math.ceil((open ? 3 * 3600000 - into : day - into) / 60000);
+  const time = (mins >= 60 ? Math.floor(mins / 60) + "h " : "") + (mins % 60) + "m";
+  return open ? `<span class="font-bold text-emerald-400">⏱ Open now · ${time} left</span>` : `<span class="text-amber-300">⏱ Opens in ${time}</span>`;
+}
+const timer = hour => `<div class="text-xs" data-timer="${hour}">${countdown(hour)}</div>`;
+// Only the timers are redrawn, so the screen does not jump while you read.
+const tick = () => document.querySelectorAll("[data-timer]").forEach(el => el.innerHTML = countdown(+el.dataset.timer));
+setInterval(tick, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+
 function renderTrends() {
   const price = ex => ex >= rates().div ? `${fmt(ex / rates().div)} Div` : `${fmt(ex)} Ex`;
   const mirrored = state.yard === "mirror", m = live()?.mirror;
@@ -356,8 +369,8 @@ function renderTrends() {
     return `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-1">
       <div class="flex justify-between gap-2"><span class="flex items-center gap-2">${icon(t.name)}<b>${esc(t.name)}</b></span><span class="font-bold ${t.gain > 0 ? "text-emerald-400" : "text-red-400"}">${t.gain > 0 ? "+" : ""}${t.gain}%</span></div>
       ${t.solid ? "" : `<div class="text-xs text-red-400">Weak pattern: don't count on it.</div>`}
-      <div class="text-sm">Buy <b>${block(t.buyHour)}</b> at about <b>${price(t.buy)}</b></div>
-      <div class="text-sm">Sell <b>${block(t.sellHour)}</b> at about <b>${price(t.sell)}</b></div>
+      <div class="text-sm">Buy <b>${block(t.buyHour)}</b> at about <b>${price(t.buy)}</b></div>${timer(t.buyHour)}
+      <div class="text-sm">Sell <b>${block(t.sellHour)}</b> at about <b>${price(t.sell)}</b></div>${timer(t.sellHour)}
       ${mirrored ? "" : qty > 0 ? `<div class="text-sm font-semibold ${gain > 0 ? "text-emerald-400" : "text-red-400"}">Estimate: ${price(Math.abs(gain))} ${gain > 0 ? "profit" : "loss"} on ${qty.toLocaleString("en-US")}</div>` : `<div class="text-sm text-zinc-500">Your budget is below one of these.</div>`}
       <div class="text-xs text-zinc-500">Went up ${t.wins} of ${t.days} days · last trade average ${price(t.last)}</div></li>`;
   }).join("") || `<li class="p-4 text-center text-zinc-500">${q ? "Not enough trading to judge this item." : "No steady daily pattern right now."}</li>`;

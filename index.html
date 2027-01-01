@@ -35,7 +35,16 @@
   </details>
   <details id="farm" class="hidden rounded-xl border border-amber-700 bg-zinc-900 p-3 text-sm">
     <summary id="farmTitle" class="cursor-pointer font-semibold"></summary>
-    <div id="farmList" class="mt-2 space-y-3"></div>
+    <div class="mt-2 space-y-2">
+      <p class="text-zinc-400">After each map, tap +1 map and tap what dropped. The app works out your real drop chances and ranks activities at today's prices.</p>
+      <div id="actRank" class="space-y-1"></div>
+      <label class="flex items-center gap-2">Logging <select id="actPick" class="flex-1 rounded bg-zinc-800 p-2"></select></label>
+      <div class="flex items-center gap-2"><button id="mapAdd" class="rounded-lg bg-amber-400 px-3 py-2 font-semibold text-zinc-950">+1 map</button><button id="mapUndo" class="rounded-lg bg-zinc-800 px-3 py-2">−1</button><span id="mapCount"></span></div>
+      <input id="dropSearch" type="search" autocomplete="off" placeholder="Find another drop" aria-label="Find a drop" class="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-2">
+      <div id="dropButtons" class="flex flex-wrap gap-2"></div>
+      <div id="dropList" class="space-y-1"></div>
+    </div>
+    <details class="mt-3"><summary class="cursor-pointer font-semibold">Boss kills (community estimates)</summary><div id="farmList" class="mt-2 space-y-3"></div></details>
   </details>
   </header>
 
@@ -685,16 +694,51 @@ function renderFarm() {
     const value = priced.reduce((sum, x) => sum + x.chance / 100 * x.price, 0);
     return { ...b, drops, priced: priced.length, cost, value, net: value - (cost ?? 0) };
   }).filter(b => b.priced).sort((a, b) => (b.cost != null) - (a.cost != null) || b.net - a.net);
-  $("farm").classList.toggle("hidden", !ranked.length);
-  if (!ranked.length) return;
-  const top = ranked[0];
-  $("farmTitle").textContent = `💰 Best boss to farm: ${top.name} (${top.activity}) · ${top.net >= 0 ? "+" : ""}${d(top.net)} per kill`;
+  $("farm").classList.remove("hidden");
+  renderRuns();
   $("farmList").innerHTML = ranked.map((b, i) => `<div class="rounded-lg border border-zinc-800 p-2">
       <div class="flex justify-between gap-2"><b>${i + 1}. ${b.name}</b><span class="font-bold ${b.net >= 0 ? "text-emerald-400" : "text-red-400"}">${b.net >= 0 ? "+" : ""}${d(b.net)}</span></div>
       <div class="text-xs text-zinc-400">${b.activity} · drops worth ${d(b.value)} on average · entry ${b.cost == null ? "price unknown, not subtracted" : d(b.cost) + ` (${b.keys > 1 ? b.keys + " × " : ""}${b.key})`}</div>
       <ul class="text-xs text-zinc-500">${b.drops.map(x => `<li>${x.chance}% ${esc(x.name)}: ${x.price == null ? "no price, not counted" : d(x.price)}</li>`).join("")}</ul></div>`).join("")
     + `<p class="text-xs text-zinc-500">A long-run average: one kill can easily lose. Drop chances are rough community estimates, some from older patches. It ignores kill time, how hard the fight is, omens and other loot.</p>`;
 }
+
+// Your own runs: how often things really drop for you, times today's price.
+const RUN_KEY = "ritualTracker.farm";
+let runs = {};
+try { runs = JSON.parse(localStorage.getItem(RUN_KEY)) || {}; } catch (e) {}
+const saveRuns = () => { try { localStorage.setItem(RUN_KEY, JSON.stringify(runs)); } catch (e) {} };
+const run = name => runs[name] ||= { maps: 0, drops: {} };
+$("actPick").innerHTML = ACTIVITIES.map(a => `<option>${a}</option>`).join("");
+// Items you can get from an activity, most valuable first.
+function lootOf(activity) {
+  const all = prices(), cats = live()?.cats || {};
+  const names = activity === "Ritual" ? DATA["Omens"].map(x => x[0]) : [...new Set([...EXTRA[activity].map(x => x[0]), ...Object.keys(cats).filter(n => cats[n] === activity && !ABYSS_OMENS.includes(n))])];
+  return names.sort((a, b) => (all.get(b) ?? 0) - (all.get(a) ?? 0));
+}
+function renderRuns() {
+  const all = prices(), r = rates(), d = ex => (ex / r.div).toFixed(ex / r.div < 0.1 ? 3 : 2) + " Div";
+  const value = a => Object.entries(run(a).drops).reduce((sum, [n, c]) => sum + c * (all.get(n) ?? 0), 0) / run(a).maps;
+  const ranked = ACTIVITIES.filter(a => run(a).maps).sort((a, b) => value(b) - value(a));
+  $("farmTitle").textContent = ranked.length ? `💰 Best to farm for you: ${ranked[0]} · ${d(value(ranked[0]))} per map${run(ranked[0]).maps < 20 ? " (early)" : ""}` : "💰 What should I farm?";
+  $("actRank").innerHTML = ranked.map((a, i) => `<div class="flex justify-between gap-2"><span>${i + 1}. <b>${a}</b> <span class="text-xs text-zinc-500">${run(a).maps} maps${run(a).maps < 20 ? ", too few to trust" : ""}</span></span><b class="text-emerald-400">${d(value(a))}/map</b></div>`).join("");
+  const act = $("actPick").value, mine = run(act), q = $("dropSearch").value.trim().toLowerCase();
+  $("mapCount").textContent = mine.maps + " maps logged";
+  const options = q.length >= 2 ? [...all.keys()].filter(n => n.toLowerCase().includes(q)) : lootOf(act);
+  $("dropButtons").innerHTML = options.slice(0, 10).map(n => `<button data-loot="${esc(n)}" class="rounded-lg bg-zinc-800 px-3 py-2 text-left">+ ${esc(n)} <span class="text-xs text-zinc-400">${all.get(n) == null ? "" : d(all.get(n))}</span></button>`).join("");
+  $("dropList").innerHTML = Object.entries(mine.drops).sort(([a, x], [b, y]) => y * (all.get(b) ?? 0) - x * (all.get(a) ?? 0)).map(([n, c]) => `<div class="flex items-center gap-2 rounded-lg border border-zinc-800 p-2"><div class="min-w-0 flex-1"><b>${c} × ${esc(n)}</b><div class="text-xs text-zinc-400">${mine.maps ? (c / mine.maps).toFixed(2) + " per map" : "add your maps"} · ${all.get(n) == null ? "no price" : d(all.get(n)) + " each"}</div></div><button data-less="${esc(n)}" aria-label="Remove one" class="h-8 w-8 rounded bg-zinc-800">−</button></div>`).join("");
+}
+$("actPick").addEventListener("change", renderRuns);
+$("dropSearch").addEventListener("input", renderRuns);
+$("farm").addEventListener("click", e => {
+  const mine = run($("actPick").value), { loot, less } = e.target.closest("button")?.dataset || {}, id = e.target.closest("button")?.id;
+  if (loot) { mine.drops[loot] = (mine.drops[loot] || 0) + 1; $("dropSearch").value = ""; }
+  else if (less) { if (--mine.drops[less] <= 0) delete mine.drops[less]; }
+  else if (id === "mapAdd") mine.maps++;
+  else if (id === "mapUndo") mine.maps = Math.max(0, mine.maps - 1);
+  else return;
+  saveRuns(); renderRuns();
+});
 
 function renderFlips() {
   const flips = live()?.flips;

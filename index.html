@@ -242,6 +242,46 @@ for (const n of ["Rarity","Quantity","Monsters","Effectiveness"]) ITEM_INFO["Ome
 for (const n of ["Ingenuity","From Nothing","The Burden of Shadows","Pragmatism","Vestige of Darkness","Forgotten Warden","Sylvan's Effigy","Liminal Coil","Periphery"])
   ITEM_INFO[n] += " The drop chance shown is a community estimate from a small sample, not an official figure.";
 
+// General notes for whole market categories, used when an item has no note of its own.
+Object.assign(SECTION_INFO, {
+ "Currency": "General note: most currency drops from monsters and chests, and some comes from one league mechanic. This item was not checked on its own.",
+ "Ritual": "General note: a Ritual item. Its exact source is not confirmed.",
+ "Fragments": "General note: a key or fragment, usually from one boss or encounter. The source of this one is not confirmed.",
+ "Essences": "General note: from monsters held in Essence Monoliths. Lesser from area level 20, normal 40, Greater 60, Perfect 72. Corrupted essences were not checked.",
+ "Runes": "General note: the most common socket item, found through the campaign and maps. Some Ward runes come from Verisium Remnants (unverified).",
+ "SoulCores": "General note: mostly Trial of Chaos rewards. Named cores need a Trial of area level 65 or higher.",
+ "Idols": "General note: from monsters possessed by an Azmeri Spirit; the animal decides the idol. Some special ones may come from elsewhere.",
+ "UncutGems": "General note: no detailed source checked for uncut gems yet.",
+ "LineageSupportGems": "Endgame only; Uncut Support Gems cannot make it. The exact source of this gem is not confirmed.",
+ "Verisium": "General note: a Verisium item. Its exact source is not confirmed.",
+ "Forgemarks": "Conquerors of Wraeclast: from the treasuries of forts and castles you conquer. Greater and Perfect ones need later areas.",
+ "Uniques": "General note: uniques are world drops or boss drops. This one was not checked on its own."
+});
+const gems = (note, names) => names.forEach(n => ITEM_INFO[n] = note);
+gems("Breach pinnacle boss Xesht.", ["Xoph's Pyre","Esh's Radiance","Tul's Stillness","Uul-Netol's Embrace"]);
+gems("Pinnacle boss Arbiter of Ash.", ["Arbiter's Ignition"]);
+gems("Abyss pinnacle boss, Vessel of Kulemak.", ["Tecrod's Revenge"]);
+gems("Zarokh, last boss of the Trial of the Sekhemas.", ["Zarokh's Revolt"]);
+gems("Guides disagree: Zarokh (Trial of the Sekhemas) or Zahmir (Sacred Reservoir).", ["Zarokh's Refrain","Varashta's Blessing"]);
+gems("Expedition pinnacle boss, The Aberration.", ["Olroth's Conviction","Olroth's Hubris"]);
+gems("Atziri, final boss of Atziri's Temple.", ["Atziri's Communion","Atziri's Impatience","Zerphi's Infamy"]);
+gems("Expedition boss Olroth.", ["Uhtred's Exodus","Uhtred's Omen","Uhtred's Augury"]);
+gems("Boss Uhtred, the Stardrinker.", ["Uhtred's Constellation","Uhtred's Rite"]);
+gems("Boss Medved. Some guides list other sources too.", ["Vorana's Siege"]);
+gems("Boss Vorana.", ["Medved's Felling"]);
+gems("Manoki, boss of The Jade Isles.", ["Rakiata's Flow","Kaom's Madness","Tawhoa's Tending","Tasalio's Rhythm"]);
+gems("Zahmir, boss of the Sacred Reservoir.", ["Garukhan's Resolve","Khatal's Rejuvenation"]);
+gems("Varloch and Avelyne, bosses of the Derelict Mansion.", ["Rigwald's Ferocity","Einhar's Beastrite","Ailith's Chimes"]);
+gems("Maztli and Ytzara, bosses of the Sealed Vault.", ["Atalui's Bloodletting","Atziri's Allure","Xibaqua's Rending"]);
+gems("Maztli and Ytzara (Sealed Vault). One guide says The Bodach.", ["Paquate's Pact"]);
+gems("The Bodach.", ["Catha's Brilliance","Mórrigan's Insight","Morrigan's Insight"]);
+gems("Can drop from any monster in endgame maps.", ["Ahn's Citadel","Arakaali's Lust","Arjun's Medal","Bhatair's Vengeance","Cirel's Cultivation","Daresso's Passion","Dialla's Desire","Doedre's Undoing","Dominus' Grasp","Eonyr's Thunder","Helbrym's Hide","Kalisa's Crescendo","Uruk's Smelting","Sione's Temper"]);
+ITEM_INFO["Ancient Crisis Fragment"] = "Count Geonor, boss of the Iron Citadel.";
+ITEM_INFO["Faded Crisis Fragment"] = "Jamanra, boss of the Copper Citadel.";
+ITEM_INFO["Weathered Crisis Fragment"] = "Doryani, boss of the Stone Citadel.";
+ITEM_INFO["Cowardly Fate"] = "Uxmal, a Trial of Chaos boss. Used to challenge the Trialmaster.";
+ITEM_INFO["Deadly Fate"] = ITEM_INFO["Victorious Fate"] = "Trial of Chaos key for the Trialmaster. Exact drop not confirmed.";
+
 // Rules for items that share a source, matched by name.
 const NAME_INFO = [
  [/Liquid (?!Verisium)/, "Delirium only: monsters in the fog, Delirium bosses and Simulacrum waves."],
@@ -249,7 +289,10 @@ const NAME_INFO = [
  [/^Simulacrum$/, "Combine 300 Simulacrum Splinters from Delirium."],
  [/Catalyst/, "Breach: made by the Genesis Tree from Wombgifts."],
  [/Breach Splinter/, "Monsters in Breach encounters."],
- [/^Breachstone/, "Grown on the Genesis Tree from 300 Breach Splinters."]
+ [/^Breachstone/, "Grown on the Genesis Tree from 300 Breach Splinters."],
+ [/Reliquary Key/, "From eligible bosses and monsters. Used at The Reliquary Vault."],
+ [/^Bloodvial/, "Conquerors of Wraeclast: endgame Sanguar bosses, around area level 75 or higher."],
+ [/^(Tecrod|Kurgal|Amanamu|Ulaman)'s Gaze$/, "Abyssal Eye: found in the Abyssal Depths."]
 ];
 
 const $ = id => document.getElementById(id);

@@ -63,6 +63,7 @@
       <option value="cautious">Highest cautious %</option>
       <option value="fast">Fastest to fill</option>
       <option value="hourly">Most profit per hour of waiting</option>
+      <option value="gold">Most profit per gold</option>
       <option value="stock">Deepest stock</option>
       <option value="each">Most profit per item</option>
       <option value="traded">Most traded</option>
@@ -93,8 +94,9 @@
       <p><b class="text-emerald-400">Big green %</b><br>Your profit if both trades happen at that hour's <b>average</b> rate. Example: +10% means you put in 100 Exalted and end with 110.</p>
       <p><b>Cautious %</b><br>Your profit if both trades go worse: halfway between the average and the worst rate of that hour. <span class="text-red-400">Red means you could lose.</span> It is not a guaranteed worst case.</p>
       <p><b>⏳ Wait</b><br>An estimate for buying and then selling your batch, from how much traded over the last 6 hours. "Wait in line" assumes everything already listed fills before you. The game does not publish real sale times, so treat it as a rough guide, and a lower price usually sells faster.</p>
+      <p><b>🪙 Gold</b><br>What the exchange charges to place both orders, counted on what you receive. It comes from community lists, so check the fee in game. Cancelling an order loses that gold.</p>
       <p><b>Stock label</b><br>Compares your batch with the lowest stock listed that hour.<br><span class="text-emerald-400">Deep</span>: at least 10 times your batch.<br><span class="text-amber-300">Medium</span>: at least 3 times.<br><span class="text-red-400">Thin</span>: less than 3 times, so your order may not fill.</p>
-      <p class="text-zinc-500">Gold fees are not included. Always check the rate in game first.</p>
+      <p class="text-zinc-500">Profit does not subtract gold. Always check the rate in game first.</p>
     </div>
   </details>
 
@@ -452,6 +454,7 @@ function speed(f, qty) {
   return `<div class="text-sm ${color}">⏳ Wait in line: <b>${t.queued < 1 / 60 ? "" : "about "}${span(t.queued)}</b></div>`;
 }
 const SORTS = {
+  gold: (f, w) => { const g = goldCost(f, batchSize(f, w)); return g ? batchProfit(f, w) / g : -Infinity; },
   fast: (f, w) => -(wait(f, batchSize(f, w))?.queued ?? Infinity),
   hourly: (f, w) => { const t = wait(f, batchSize(f, w)); return t ? batchProfit(f, w) / Math.max(t.queued, 1 / 12) : -Infinity; },
   profit: batchProfit,
@@ -473,6 +476,7 @@ function renderBest(flips) {
       <div>Buy ${qty.toLocaleString("en-US")} for ${money(qty * f.buyPrice, f.buy, w)}</div>
       <div>Sell for ${money(qty * f.sellPrice, f.sell, w)}</div>
       <div class="font-semibold text-emerald-400">Profit: ${money(batchProfit(f, w) / w.div, "div", w)} · wait about ${span(wait(f, qty).queued)}</div>
+      ${goldText(f, qty)}
       <button data-did="${esc(f.name)}" class="mt-1 rounded-lg bg-zinc-800 px-3 py-2">✅ I'm doing this flip</button></div>`).join("")
     || `<p class="text-sm text-zinc-500">No flip passes every check right now (not Thin, cautious % above zero, wait of 2 hours or less).</p>`);
 }
@@ -533,6 +537,58 @@ $("log").addEventListener("click", e => {
   saveTrades(); renderLog();
 });
 
+// Gold the exchange charges for each item you RECEIVE (community lists, checked 31 Dec 2026).
+const GOLD_LIST = {
+ 50: "Orb of Transmutation",
+ 60: "Greater Orb of Augmentation",
+ 100: "Neural Catalyst,Carapace Catalyst,Flesh Catalyst",
+ 120: "Exalted Orb,Regal Orb,Omen of Gambling",
+ 140: "Distilled Guilt",
+ 150: "Greater Orb of Transmutation",
+ 160: "Chaos Orb,Vaal Orb,Adaptive Catalyst",
+ 180: "Perfect Orb of Augmentation,Scarlet Hide,Vermilion Gold,Crimson Iron,Distilled Greed",
+ 200: "Orb of Alchemy,Orb of Augmentation,Lesser Jeweller's Orb",
+ 250: "Armourer's Scrap,Omen of the Ancients,Orb of Extraction,Core Destabiliser,Ancient Infuser,Vaal Cultivation Orb,Architect's Orb,Crystallised Corruption,Vaal Siphoner,Iron Rune",
+ 260: "Omen of Dextral Annulment,Esh's Catalyst,Tul's Catalyst,Xoph's Catalyst",
+ 300: "Distilled Envy,Greater Essence of Enhancement",
+ 350: "Cowardly Fate,Victorious Fate,Deadly Fate",
+ 360: "Greater Exalted Orb,Greater Regal Orb,Uul-Netol's Catalyst",
+ 370: "Greater Essence of Insulation,Greater Essence of Thawing",
+ 400: "Distilled Disgust",
+ 410: "Greater Essence of Abrasion",
+ 450: "Perfect Orb of Transmutation,Exceptional Verisium,Omen of Chaotic Monsters,Omen of Chaotic Quantity,Omen of Chaotic Rarity,Greater Essence of Grounding",
+ 500: "Blacksmith's Whetstone,Arcanist's Etcher,Greater Chaos Orb,Vorana's Crest of the Scythe,Greater Essence of Opulence,Greater Essence of Haste,Greater Essence of Seeking,Greater Essence of Ruin,Soul Core of Tacati,Soul Core of Topotante,Soul Core of Opiloti,Primate Talisman",
+ 520: "Distilled Despair,Ancient Liquid Despair",
+ 540: "Raw Bloodstone,Incurable Hide,Sanguine Iron,Auric Gold,Preserved Rib,Preserved Jawbone,Preserved Cranium,Preserved Collarbone",
+ 560: "Reaver Catalyst,Sibilant Catalyst",
+ 600: "Greater Jeweller's Orb,Omen of Catalysing Exaltation",
+ 654: "Uncut Support Gem (Level 5)",
+ 700: "Concentrated Liquid Fear,Ancient Concentrated Liquid Fear,Distilled Fear",
+ 750: "Glassblower's Bauble,Greater Iron Rune",
+ 800: "Divine Orb,Omen of Sinistral Crystallisation,Omen of Dextral Crystallisation",
+ 850: "Soul Core of Quipolatl,Soul Core of Citaqualotl,Soul Core of Puhuarte,Soul Core of Jiquani,Rabbit Talisman",
+ 920: "Omen of Whittling,Concentrated Liquid Suffering",
+ 960: "Chayula's Catalyst",
+ 1000: "Orb of Chance,Orb of Annulment,Gemcutter's Prism,Fracturing Orb,Perfect Jeweller's Orb,Perfect Exalted Orb,Perfect Regal Orb,Uhtred's Crest of the Chalice,Omen of Sinistral Erasure,Omen of Chance,Omen of Sanctification,Omen of Dextral Erasure,Omen of Sinistral Annulment,Omen of Sinistral Necromancy,Omen of Dextral Necromancy,Omen of Light,Omen of Putrefaction,Omen of Abyssal Echoes,Skittering Catalyst,Distilled Isolation,Concentrated Liquid Isolation,Talisman of Egrin,Talisman of Sirrius,Talisman of Eeshta,Talisman of Ralakesh,Essence of Horror,Essence of Hysteria,Essence of Insanity,Essence of Abyss,Essence of Delirium,Perfect Essence of Grounding,Perfect Essence of Enhancement,Perfect Essence of Haste,Perfect Essence of Battle,Perfect Essence of Abrasion,Perfect Essence of Sorcery,Perfect Essence of Thawing,Perfect Essence of Insulation,Tzamoto's Soul Core of Ferocity,Atmohua's Soul Core of Retreat,Soul Core of Azcapa,Farrul's Rune of the Chase,Countess Seske's Rune of Archery,Greater Rune of Alacrity,Saqawal's Rune of the Sky,Hedgewitch Assandra's Rune of Wisdom,The Greatwolf's Rune of Claws,Thane Leld's Rune of Spring,Ancient Crisis Fragment,Weathered Crisis Fragment,Faded Crisis Fragment",
+ 1500: "Perfect Chaos Orb,Sovereign Iron,Undying Hide,Eternal Gold,Bloodvial of Komaki,Bloodvial of Rithva,Bloodvial of Eldra,Void Flux,Blazing Flux,Celestial Alloy,Chilling Flux,Expedition Logbook,Olroth's Crest of the Sun,Guatelitzi's Thesis,Quipolatl's Thesis,Jiquani's Thesis,Citaqualotl's Thesis,Kurgal's Gaze,Ancient Jawbone,Ancient Rib,Altered Collarbone,Amanamu's Gaze,Ancient Collarbone,Kulemak's Invitation,Tecrod's Gaze,Potent Liquid Contempt,Potent Liquid Ferocity,Ancient Potent Liquid Melancholy",
+ 2000: "Transcendent Alloy,The Runebinder's Alloy,Warding Starlit Ore",
+ 2500: "Sevira's First Signet,Sevira's Second Signet,Sevira's Third Signet,Bloodvial of Sevira",
+ 4010: "Uncut Skill Gem (Level 19),Uncut Spirit Gem (Level 19)",
+ 5000: "Perfect Flux",
+ 6000: "Hinekora's Lock",
+ 16107: "Uncut Skill Gem (Level 20),Uncut Spirit Gem (Level 20)",
+ 25000: "Mirror of Kalandra",
+};
+const plain = name => name.toLowerCase().replace(/\blevel\b|[^a-z0-9]/g, "");
+const GOLD = new Map(Object.entries(GOLD_LIST).flatMap(([gold, names]) => names.split(",").map(n => [plain(n), +gold])));
+const goldEach = name => GOLD.get(plain(name)) ?? (live()?.cats?.[name] === "LineageSupportGems" ? 1000 : null);
+// Total gold for a flip: on the items you get, then on the currency you get for them.
+function goldCost(f, qty) {
+  const item = goldEach(f.name);
+  return item == null ? null : Math.round(qty * item + Math.ceil(qty * f.sellPrice - 1e-9) * goldEach({ div: "Divine Orb", ex: "Exalted Orb", chaos: "Chaos Orb" }[f.sell]));
+}
+const goldText = (f, qty) => { const g = goldCost(f, qty); return `<div class="text-sm text-yellow-300">🪙 Gold: ${g == null ? "unknown for this item" : "about " + g.toLocaleString("en-US")}</div>`; };
+
 function renderFlips() {
   const flips = live()?.flips;
   renderBest(flips);
@@ -553,6 +609,7 @@ function renderFlips() {
       <div class="text-sm">1. Buy <b>${qty.toLocaleString("en-US")}</b> for <b>${money(cost, f.buy, w)}</b></div>
       <div class="text-sm">2. Sell for <b>${money(gain, f.sell, w)}</b></div>
       <div class="text-sm font-semibold text-emerald-400">Profit: ${money(profit / w.div, "div", w)}</div>
+      ${goldText(f, qty)}
       <details data-more="${esc(f.name)}" ${state.more.has(f.name) ? "open" : ""} class="text-xs text-zinc-500"><summary class="cursor-pointer underline">Details</summary>
         <div>Buy rate: ${rate(f.buyPrice, f.buy)}</div><div>Sell rate: ${rate(f.sellPrice, f.sell)}</div>
         ${t ? `<div>${span(t.first)} if your orders go first · sold in ${f.sellHours} of last ${f.hoursChecked} hours</div>` : ""}

@@ -33,6 +33,10 @@
       <div class="flex gap-2"><button id="keySave" class="rounded bg-amber-400 px-3 py-2 font-semibold text-zinc-950">Save key</button><button id="keyRemove" class="rounded bg-zinc-800 px-3 py-2">Remove key</button></div>
     </div>
   </details>
+  <details id="farm" class="hidden rounded-xl border border-amber-700 bg-zinc-900 p-3 text-sm">
+    <summary id="farmTitle" class="cursor-pointer font-semibold"></summary>
+    <div id="farmList" class="mt-2 space-y-3"></div>
+  </details>
   </header>
 
   <nav class="grid grid-cols-4 gap-2" id="views" aria-label="Sections"></nav>
@@ -290,6 +294,7 @@ function render() {
   $("budgetRow").classList.toggle("hidden", !flips && !trends);
   $("more").classList.add("hidden");
   calculate();
+  renderFarm();
   if (flips) return renderFlips();
   if (trends) return renderTrends();
 
@@ -658,6 +663,37 @@ function goldText(f, qty) {
   const steps = goldSteps(f, qty), n = g => g.toLocaleString("en-US");
   if (!steps) return `<div class="text-sm text-yellow-300">🪙 Entire trade gold cost: unknown for this item</div>`;
   return `<div class="text-sm text-yellow-300">🪙 Entire trade gold cost: <b>about ${n(goldCost(f, qty))}</b><div class="text-xs text-zinc-500">${steps.map(([label, gold], i) => `${i + 1}. ${label}: ${n(gold)}`).join("<br>")}</div></div>`;
+}
+
+// Average value of a boss kill: drop chance x price, minus the entry item.
+// Chances are community estimates (checked 31 Dec 2026), and only bosses with published figures are listed.
+const BOSSES = [
+  { name: "King in the Mists", activity: "Ritual", key: "An Audience with the King", keys: 1,
+    drops: { "Head of the King": 100, "Ingenuity": 23, "From Nothing": 11, "The Burden of Shadows": 8, "Pragmatism": 6 } },
+  { name: "The Bodach", activity: "Ritual", key: "Call of the Shadows", keys: 5,
+    drops: { "Vestige of Darkness": 56, "Forgotten Warden": 26, "Sylvan's Effigy": 10, "Liminal Coil": 5, "Periphery": 5 } },
+  { name: "The Raven Trickster", activity: "Delirium", key: "Raven's Reflection", keys: 1,
+    drops: { "Veilpiercer": 35, "Sadist's Mercy": 30, "The Auspex": 17, "Horror's Flight": 10, "The Raven's Flock": 5 } },
+  { name: "Xesht", activity: "Breach", key: "Breachlord Sac", keys: 1,
+    drops: { "Beyond Reach": 25, "The Pandemonius": 20, "Choir of the Storm": 20, "Xoph's Blood": 20, "Hand of Wisdom and Action": 15 } }
+];
+function renderFarm() {
+  const items = live()?.items || {}, div = rates().div, d = ex => (ex / div).toFixed(ex / div < 0.1 ? 3 : 2) + " Div";
+  const ranked = BOSSES.map(b => {
+    const drops = Object.entries(b.drops).map(([name, chance]) => ({ name, chance, price: items[name] }));
+    const priced = drops.filter(x => x.price != null), cost = items[b.key] == null ? null : items[b.key] * b.keys;
+    const value = priced.reduce((sum, x) => sum + x.chance / 100 * x.price, 0);
+    return { ...b, drops, priced: priced.length, cost, value, net: value - (cost ?? 0) };
+  }).filter(b => b.priced).sort((a, b) => (b.cost != null) - (a.cost != null) || b.net - a.net);
+  $("farm").classList.toggle("hidden", !ranked.length);
+  if (!ranked.length) return;
+  const top = ranked[0];
+  $("farmTitle").textContent = `💰 Best boss to farm: ${top.name} (${top.activity}) · ${top.net >= 0 ? "+" : ""}${d(top.net)} per kill`;
+  $("farmList").innerHTML = ranked.map((b, i) => `<div class="rounded-lg border border-zinc-800 p-2">
+      <div class="flex justify-between gap-2"><b>${i + 1}. ${b.name}</b><span class="font-bold ${b.net >= 0 ? "text-emerald-400" : "text-red-400"}">${b.net >= 0 ? "+" : ""}${d(b.net)}</span></div>
+      <div class="text-xs text-zinc-400">${b.activity} · drops worth ${d(b.value)} on average · entry ${b.cost == null ? "price unknown, not subtracted" : d(b.cost) + ` (${b.keys > 1 ? b.keys + " × " : ""}${b.key})`}</div>
+      <ul class="text-xs text-zinc-500">${b.drops.map(x => `<li>${x.chance}% ${esc(x.name)}: ${x.price == null ? "no price, not counted" : d(x.price)}</li>`).join("")}</ul></div>`).join("")
+    + `<p class="text-xs text-zinc-500">A long-run average: one kill can easily lose. Drop chances are rough community estimates, some from older patches. It ignores kill time, how hard the fight is, omens and other loot.</p>`;
 }
 
 function renderFlips() {

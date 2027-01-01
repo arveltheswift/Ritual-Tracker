@@ -241,8 +241,8 @@ const $ = id => document.getElementById(id);
 const KEY = "ritualTracker.v1";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), charts: new Set(), budget: saved.budget || "", budgetCur: saved.budgetCur || "div", sort: saved.sort || "profit", yard: saved.yard || "div", safe: !!saved.safe, picked: [], more: new Set(), favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ budget: state.budget, budgetCur: state.budgetCur, sort: state.sort, yard: state.yard, safe: state.safe, view: state.view, favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
+const state = { view: VIEWS.includes(saved.view) ? saved.view : "Drops", market: "All", limit: 50, activity: "Ritual", open: new Set(), charts: new Set(), budget: saved.budget || "", budgetCur: saved.budgetCur || "div", sort: saved.sort || "profit", yard: saved.yard || "div", safe: !!saved.safe, picked: [], tracked: new Set(saved.tracked || []), more: new Set(), favs: new Set(saved.favs || []), tab: "Omens", min: saved.min ?? 2, prices: saved.prices || {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ budget: state.budget, budgetCur: state.budgetCur, sort: state.sort, tracked: [...state.tracked], yard: state.yard, safe: state.safe, view: state.view, favs: [...state.favs], min: state.min, prices: state.prices })); } catch (e) {} };
 
 const live = () => window.LIVE_PRICES;
 const rates = () => ({
@@ -348,9 +348,49 @@ function countdown(hour) {
 }
 const timer = hour => `<div class="text-xs" data-timer="${hour}">${countdown(hour)}</div>`;
 // Only the timers are redrawn, so the screen does not jump while you read.
-const tick = () => document.querySelectorAll("[data-timer]").forEach(el => el.innerHTML = countdown(+el.dataset.timer));
+let openNow = "";
+const tick = () => {
+  const now = (live()?.trends || []).map(t => +isOpen(t.buyHour) + "" + +isOpen(t.sellHour)).join("");
+  if (state.view === "Trends" && openNow && now !== openNow) render();
+  openNow = now;
+  document.querySelectorAll("[data-timer]").forEach(el => el.innerHTML = countdown(+el.dataset.timer));
+};
 setInterval(tick, 15000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+
+const isOpen = hour => { const day = 86400000; return ((Date.now() - hour * 3600000) % day + day) % day < 3 * 3600000; };
+const nowPrice = t => live()?.items?.[t.name] ?? t.last;
+// A Google Calendar event at the next window, repeating for a week, so the phone reminds you with the app closed.
+function reminder(t, kind, hour) {
+  const day = 86400000, into = ((Date.now() - hour * 3600000) % day + day) % day, start = new Date(Date.now() - into + day);
+  const stamp = d => d.toISOString().replace(/[-:]|\.\d+/g, "");
+  const query = new URLSearchParams({ action: "TEMPLATE", text: `PoE2: ${kind} ${t.name}`, dates: stamp(start) + "/" + stamp(new Date(+start + 900000)),
+    recur: "RRULE:FREQ=DAILY;COUNT=7", details: "Check the price in game first. https://arveltheswift.github.io/Ritual-Tracker/" });
+  return `<a class="rounded-lg bg-zinc-800 px-3 py-2" target="_blank" rel="noopener" href="https://calendar.google.com/calendar/render?${esc(query.toString())}">📅 ${kind} reminder</a>`;
+}
+
+// Alerts for tracked items while the app is running.
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+const canAlert = () => "Notification" in window && "serviceWorker" in navigator;
+const SENT_KEY = "ritualTracker.alerted";
+async function alerts() {
+  if (!canAlert() || Notification.permission !== "granted") return;
+  let sent = [];
+  try { sent = JSON.parse(localStorage.getItem(SENT_KEY)) || []; } catch (e) {}
+  for (const t of live()?.trends || []) {
+    if (!state.tracked.has(t.name)) continue;
+    for (const [kind, hour, price] of [["Buy", t.buyHour, t.buy], ["Sell", t.sellHour, t.sell]]) {
+      const id = [t.name, kind, Math.floor((Date.now() - hour * 3600000) / 86400000)].join("|");
+      if (!isOpen(hour) || sent.includes(id)) continue;
+      sent.push(id);
+      try { localStorage.setItem(SENT_KEY, JSON.stringify(sent.slice(-100))); } catch (e) {}
+      const ex = nowPrice(t), r = rates(), show = v => v >= r.div ? fmt(v / r.div) + " Div" : fmt(v) + " Ex";
+      (await navigator.serviceWorker.ready).showNotification(`${kind} time: ${t.name}`, { body: `Now about ${show(ex)}, usual ${kind.toLowerCase()} price ${show(price)}. Check in game.`, icon: "icon-192.png", tag: id });
+    }
+  }
+}
+setInterval(alerts, 30000);
+setTimeout(alerts, 3000);
 
 function renderTrends() {
   const price = ex => ex >= rates().div ? `${fmt(ex / rates().div)} Div` : `${fmt(ex)} Ex`;
@@ -362,16 +402,20 @@ function renderTrends() {
     ? "Items that were usually cheap at one time of day and dearer at another over the last week (your local time). Past patterns can stop at any moment: these are estimates, not promises. Search any item to check it."
     : "No trend data yet. It appears after the next price update.";
   const budget = parseFloat(state.budget) * ({ ex: 1, div: r.div, chaos: r.chaos })[state.budgetCur];
-  const list = (all || []).filter(t => q ? t.name.toLowerCase().includes(q) : t.solid).slice(0, 30);
+  const list = (all || []).filter(t => q ? t.name.toLowerCase().includes(q) : t.solid || state.tracked.has(t.name))
+    .sort((a, b) => state.tracked.has(b.name) - state.tracked.has(a.name)).slice(0, 30);
   $("rows").innerHTML = list.map(t => {
     const qty = budget > 0 ? Math.min(Math.floor(budget / t.buy), Math.max(1, Math.floor(t.daily * 0.05))) : 1;
     const gain = qty * t.buy * t.gain / 100;
     return `<li class="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-1">
-      <div class="flex justify-between gap-2"><span class="flex items-center gap-2">${icon(t.name)}<b>${esc(t.name)}</b></span><span class="font-bold ${t.gain > 0 ? "text-emerald-400" : "text-red-400"}">${t.gain > 0 ? "+" : ""}${t.gain}%</span></div>
+      <div class="flex justify-between gap-2"><span class="flex items-center gap-2">${icon(t.name)}<span><b>${esc(t.name)}</b>${isOpen(t.buyHour) || isOpen(t.sellHour) ? ` <span class="text-[10px] text-zinc-400">now ${price(nowPrice(t))}</span>` : ""}</span></span><span class="font-bold ${t.gain > 0 ? "text-emerald-400" : "text-red-400"}">${t.gain > 0 ? "+" : ""}${t.gain}%</span></div>
       ${t.solid ? "" : `<div class="text-xs text-red-400">Weak pattern: don't count on it.</div>`}
       <div class="text-sm">Buy <b>${block(t.buyHour)}</b> at about <b>${price(t.buy)}</b></div>${timer(t.buyHour)}
       <div class="text-sm">Sell <b>${block(t.sellHour)}</b> at about <b>${price(t.sell)}</b></div>${timer(t.sellHour)}
       ${mirrored ? "" : qty > 0 ? `<div class="text-sm font-semibold ${gain > 0 ? "text-emerald-400" : "text-red-400"}">Estimate: ${price(Math.abs(gain))} ${gain > 0 ? "profit" : "loss"} on ${qty.toLocaleString("en-US")}</div>` : `<div class="text-sm text-zinc-500">Your budget is below one of these.</div>`}
+      <div class="flex flex-wrap gap-2 pt-1 text-sm">
+        <button data-track="${esc(t.name)}" aria-pressed="${state.tracked.has(t.name)}" class="rounded-lg px-3 py-2 ${state.tracked.has(t.name) ? "bg-amber-400 font-semibold text-zinc-950" : "bg-zinc-800"}">${state.tracked.has(t.name) ? "★ Tracking" : "☆ Track"}</button>
+        ${state.tracked.has(t.name) ? reminder(t, "Buy", t.buyHour) + reminder(t, "Sell", t.sellHour) + (canAlert() && Notification.permission !== "granted" ? `<button data-allow class="rounded-lg bg-zinc-800 px-3 py-2">🔔 Allow app alerts</button>` : "") : ""}</div>
       <div class="text-xs text-zinc-500">Went up ${t.wins} of ${t.days} days · last trade average ${price(t.last)}</div></li>`;
   }).join("") || `<li class="p-4 text-center text-zinc-500">${q ? "Not enough trading to judge this item." : "No steady daily pattern right now."}</li>`;
 }
@@ -529,6 +573,11 @@ for (const id of ["rows", "best"]) $(id).addEventListener("click", e => {
   if (!name) return;
   startTrade(name);
   e.target.textContent = "Added to trade log ✓";
+});
+$("rows").addEventListener("click", e => {
+  const name = e.target.dataset.track;
+  if (name) { state.tracked.has(name) ? state.tracked.delete(name) : state.tracked.add(name); save(); render(); alerts(); }
+  else if (e.target.dataset.allow !== undefined) Notification.requestPermission().then(() => { render(); alerts(); });
 });
 $("rows").addEventListener("toggle", e => {
   const name = e.target.dataset.more;

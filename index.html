@@ -135,21 +135,12 @@ const SNAPSHOT = { exPerDiv: 346.3, exPerChaos: 18, label: "Built-in snapshot, 2
 const O = "Ritual Favour";
 const DATA = {
  "Omens": [
-  ["Omen of Secret Compartments",O,5.8,"d"],
-  ["Omen of Answered Prayers",O,1,"d"],
-  ["Omen of Reinforcements",O,141,"e"],
+  ["Omen of Secret Compartments","Viridian Wildwood altar",5.8,"d"],
+  ["Omen of Answered Prayers","Viridian Wildwood altar",1,"d"],
+  ["Omen of Reinforcements","Viridian Wildwood altar",141,"e"],
   ["Omen of Bartering",O,11,"e"],
   ["Omen of the Ancients",O,6.7,"e"],
-  ["Omen of Greater Annulment",O,null,"e"],
-  ["Omen of Homogenising Exaltation",O,null,"e"],
-  ["Omen of Homogenising Coronation",O,null,"e"],
-  ["Omen of Sinistral Coronation",O,null,"e"],
-  ["Omen of Dextral Coronation",O,null,"e"],
-  ["Omen of Sinistral Alchemy",O,null,"e"],
-  ["Omen of Dextral Alchemy",O,null,"e"],
-  ["Omen of Corruption",O,null,"e"],
-  ["Omen of Recombination",O,null,"e"],
-  ["Omen of the Hunt",O,11.3,"d"],["Omen of Chance",O,9.9,"d"],
+  ["Omen of the Hunt","Viridian Wildwood altar",11.3,"d"],["Omen of Chance",O,9.9,"d"],
   ["Omen of Sinistral Annulment",O,5,"d"],["Omen of Sinistral Erasure",O,4.8,"d"],
   ["Omen of Dextral Annulment",O,4.6,"d"],["Omen of Dextral Erasure",O,4.3,"d"],
   ["Omen of Whittling",O,3.7,"d"],
@@ -174,7 +165,7 @@ const DATA = {
  "Chase & Boss Uniques": [
   ["Mageblood","Rite of the Nameless (rare)",465,"d"],["Headhunter","World drop / Ritual",296.9,"d"],
   ["Astramentis","World drop / Rite",1,"d"],["Defiance of Destiny","World drop / Rite",89,"e"],
-  ["Pragmatism","King in the Mists",8,"d"],["From Nothing","King in the Mists",14,"e"],
+  ["Pragmatism","King in the Mists",8,"d"],["Beetlebite","King in the Mists",null,"e"],["From Nothing","King in the Mists",14,"e"],
   ["The Burden of Shadows","King in the Mists",null,"e"],["Ingenuity","King in the Mists",1.9,"e"],
   ["Vestige of Darkness","The Bodach",null,"e"],["Forgotten Warden","The Bodach",2,"d"],
   ["Sylvan's Effigy","The Bodach",null,"e"],["Liminal Coil","The Bodach",null,"e"],
@@ -202,15 +193,15 @@ const SECTION_INFO = {
  "Omens": "Offered in the Ritual Favours window, bought with Tribute. You can defer it if you can't afford it yet.",
  "Boss Keys & Fragments": "Part of the Ritual boss chain.",
  "Rite Currency": "World drop. May also appear in the Rite of the Nameless.",
- "Abyss": "Abyss omen: drops from rare monsters with a Lichborn modifier, mostly the last rare in an Abyssal Depths.",
- "Expedition": "Comes from Expedition.",
+ "Abyss": "Abyss omen: from rare monsters with a Lichborn modifier and, rarely, chests at the end of Abyssal Depths. Needs area level 65+.",
+ "Expedition": "Expedition. Sagas come from Remnant rewards and force that boss into your next Logbook area.",
  "Delirium": "Listed by poe.ninja under Delirium. Exact monster or reward not confirmed.",
  "Breach": "Listed by poe.ninja under Breach. Exact monster or reward not confirmed."
 };
 const ITEM_INFO = {
  "Head of the King": "Always dropped by The King in the Mists. Starts the Rite of the Nameless.",
  "An Audience with the King": "Offer leftover Tribute at Rituals. Opens The King in the Mists.",
- "Call of the Shadows": "Drops in the Rite of the Nameless maps. Used to reach The Bodach.",
+ "Call of the Shadows": "Drops from the last Ritual of each Rite of the Nameless map. Five of them open The Bodach.",
  "Divine Orb": "World drop (area level 35+). Also a Rite of the Nameless reward.",
  "Exalted Orb": "World drop (area level 5+). Also a Rite of the Nameless reward.",
  "Chaos Orb": "World drop (area level 12+).",
@@ -218,18 +209,24 @@ const ITEM_INFO = {
  "Perfect Chaos Orb": "World drop (area level 79+). Rite of the Nameless reward not confirmed.",
  "Perfect Exalted Orb": "World drop (area level 79+). Rite of the Nameless reward not confirmed.",
  "Orb of Annulment": "World drop (area level 35+). Rite of the Nameless reward not confirmed.",
- "Mageblood": "Very rare chase reward: Rite of the Nameless (needs the Hour of the Nameless passive). Other sources not confirmed.",
+ "Mageblood": "Very rare. Best chance: Rite of the Nameless with the Hour of the Nameless passive. Guides also list Ritual Favours, a world drop, or Orb of Chance on a normal Utility Belt.",
  "Headhunter": "Very rare world drop. Also Ritual Favours, Rite of the Nameless, or Orb of Chance on a normal Heavy Belt.",
  "Astramentis": "Very rare world drop. Also Rite of the Nameless (Hour of the Nameless), or Orb of Chance on a normal Stellar Amulet.",
  "Defiance of Destiny": "World drop (area level 8+). Also Rite of the Nameless (Hour of the Nameless), or Orb of Chance on a normal Jade Amulet."
 };
-for (const n of ["Ingenuity","From Nothing","The Burden of Shadows","Pragmatism"]) ITEM_INFO[n] = "Unique drop from The King in the Mists.";
-ITEM_INFO["The Burden of Shadows"] += " One database lists it as not currently dropping.";
+for (const n of ["Ingenuity","From Nothing","The Burden of Shadows","Pragmatism","Beetlebite"]) ITEM_INFO[n] = "Unique drop from The King in the Mists.";
 for (const n of ["Vestige of Darkness","Forgotten Warden","Sylvan's Effigy","Liminal Coil","Periphery"]) ITEM_INFO[n] = "Unique drop from The Bodach.";
+const WILDWOOD = "Only from Omen Altars in the Viridian Wildwood, a special Ritual-related map. Not sold in the normal Ritual window.";
+for (const n of ["Omen of the Hunt","Omen of Secret Compartments","Omen of Answered Prayers","Omen of Reinforcements"]) ITEM_INFO[n] = WILDWOOD;
+for (const n of ["Omen of Greater Annulment", "Omen of Sinistral Coronation", "Omen of Dextral Coronation", "Omen of Sinistral Alchemy", "Omen of Dextral Alchemy"]) ITEM_INFO[n] = "No longer drops (since patch 0.3.0). Copies that already exist can still be traded.";
+for (const n of ["Omen of Homogenising Exaltation", "Omen of Homogenising Coronation"]) ITEM_INFO[n] = "No longer drops (since patch 0.4.0). Copies that already exist can still be traded.";
+for (const n of ["Omen of Corruption"]) ITEM_INFO[n] = "No longer drops (since patch 0.5.0). Copies that already exist can still be traded.";
+ITEM_INFO["Omen of Recombination"] = "Removed from the game in patch 0.5.0.";
+for (const n of ["Rarity","Quantity","Monsters","Effectiveness"]) ITEM_INFO["Omen of Chaotic " + n] = "No longer drops (since patch 1.0).";
 
 // Rules for items that share a source, matched by name.
 const NAME_INFO = [
- [/Liquid /, "Delirium only: monsters in the fog, Delirium bosses and Simulacrum waves."],
+ [/Liquid (?!Verisium)/, "Delirium only: monsters in the fog, Delirium bosses and Simulacrum waves."],
  [/Simulacrum Splinter/, "Monsters in Delirium fog."],
  [/^Simulacrum$/, "Combine 300 Simulacrum Splinters from Delirium."],
  [/Catalyst/, "Breach: made by the Genesis Tree from Wombgifts."],

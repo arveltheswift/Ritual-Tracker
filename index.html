@@ -36,6 +36,9 @@
   <details id="farm" class="hidden rounded-xl border border-amber-700 bg-zinc-900 p-3 text-sm">
     <summary id="farmTitle" class="cursor-pointer font-semibold"></summary>
     <div class="mt-2 space-y-2">
+      <h3 class="font-semibold">Best drops right now</h3>
+      <div id="actNow" class="space-y-1"></div>
+      <h3 class="pt-2 font-semibold">Your own runs</h3>
       <p class="text-zinc-400">After each map, tap +1 map and tap what dropped. The app works out your real drop chances and ranks activities at today's prices.</p>
       <div id="actRank" class="space-y-1"></div>
       <label class="flex items-center gap-2">Logging <select id="actPick" class="flex-1 rounded bg-zinc-800 p-2"></select></label>
@@ -716,11 +719,21 @@ function lootOf(activity) {
   const names = activity === "Ritual" ? DATA["Omens"].map(x => x[0]) : [...new Set([...EXTRA[activity].map(x => x[0]), ...Object.keys(cats).filter(n => cats[n] === activity && !ABYSS_OMENS.includes(n))])];
   return names.sort((a, b) => (all.get(b) ?? 0) - (all.get(a) ?? 0));
 }
+// Activities ordered by the most expensive thing each can drop, at the latest fetched prices.
+function renderNow(all, d) {
+  const ranked = ACTIVITIES.map(a => ({ a, top: lootOf(a).filter(n => all.get(n) != null).slice(0, 3) }))
+    .filter(x => x.top.length).sort((x, y) => all.get(y.top[0]) - all.get(x.top[0]));
+  $("actNow").innerHTML = ranked.map(({ a, top }, i) => `<div class="rounded-lg border border-zinc-800 p-2"><b>${i + 1}. ${a}</b>
+      ${top.map(n => `<div class="flex justify-between gap-2 text-xs"><span>${esc(n)}</span><b>${d(all.get(n))}</b></div>`).join("")}</div>`).join("")
+    + `<p class="text-xs text-zinc-500">Price only, not how often it drops. Prices fetched ${live() ? when(live().ts) : "never (snapshot)"}.</p>`;
+  return ranked[0] && `${ranked[0].a} · ${ranked[0].top[0]} ${d(all.get(ranked[0].top[0]))}`;
+}
 function renderRuns() {
   const all = prices(), r = rates(), d = ex => (ex / r.div).toFixed(ex / r.div < 0.1 ? 3 : 2) + " Div";
+  const hottest = renderNow(all, d);
   const value = a => Object.entries(run(a).drops).reduce((sum, [n, c]) => sum + c * (all.get(n) ?? 0), 0) / run(a).maps;
   const ranked = ACTIVITIES.filter(a => run(a).maps).sort((a, b) => value(b) - value(a));
-  $("farmTitle").textContent = ranked.length ? `💰 Best to farm for you: ${ranked[0]} · ${d(value(ranked[0]))} per map${run(ranked[0]).maps < 20 ? " (early)" : ""}` : "💰 What should I farm?";
+  $("farmTitle").textContent = hottest ? `💰 Top drop now: ${hottest}` : "💰 What should I farm?";
   $("actRank").innerHTML = ranked.map((a, i) => `<div class="flex justify-between gap-2"><span>${i + 1}. <b>${a}</b> <span class="text-xs text-zinc-500">${run(a).maps} maps${run(a).maps < 20 ? ", too few to trust" : ""}</span></span><b class="text-emerald-400">${d(value(a))}/map</b></div>`).join("");
   const act = $("actPick").value, mine = run(act), q = $("dropSearch").value.trim().toLowerCase();
   $("mapCount").textContent = mine.maps + " maps logged";
@@ -865,7 +878,8 @@ function loadPrices(done) {
   el.onerror = () => { el.remove(); done && done(false); };
   document.body.appendChild(el);
 }
-setInterval(loadPrices, 300000);
+setInterval(loadPrices, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadPrices(); });
 // The GitHub key lives only in this browser's storage, never in the app's files.
 const KEY_STORE = "ritualTracker.githubKey";
 const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ""; } catch (e) { return ""; } };
